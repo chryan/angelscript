@@ -21,7 +21,7 @@ VIRTPROP      ::= ('private' | 'protected')? TYPE '&'? IDENTIFIER '{' (('get' | 
 INTERFACE     ::= ('external' | 'shared')* 'interface' IDENTIFIER (';' | ((':' IDENTIFIER (',' IDENTIFIER)*)? '{' (VIRTPROP | INTFMTHD)* '}'))
 MIXIN         ::= 'mixin' CLASS
 CLASS         ::= ('shared' | 'abstract' | 'final' | 'external')* 'class' IDENTIFIER (';' | ((':' IDENTIFIER (',' IDENTIFIER)*)? '{' (VIRTPROP | FUNC | VAR | FUNCDEF)* '}'))
-VAR           ::= ('private'|'protected')? TYPE IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)? (',' IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)?)* ';'
+VAR           ::= ('private'|'protected')? TYPE (('&' IDENTIFIER '=' EXPR (',' IDENTIFIER '=' EXPR)*) | (IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)? (',' IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)?)*)) ';'
 TYPEDEF       ::= 'typedef' PRIMTYPE IDENTIFIER ';'
 INTFMTHD      ::= TYPE '&'? IDENTIFIER PARAMLIST 'const'? ';'
 STATBLOCK     ::= '{' (VAR | STATEMENT | USING)* '}'
@@ -40,7 +40,7 @@ SWITCH        ::= 'switch' '(' ASSIGN ')' '{' CASE* '}'
 IF            ::= 'if' '(' ASSIGN ')' STATEMENT ('else' STATEMENT)?
 TRY           ::= 'try' STATBLOCK 'catch' STATBLOCK
 FOR           ::= 'for' '(' (VAR | EXPRSTAT) EXPRSTAT (ASSIGN (',' ASSIGN)*)? ')' STATEMENT
-FOREACH       ::= 'foreach' '(' TYPE IDENTIFIER (',' TYPE INDENTIFIER)* ':' ASSIGN ')' STATEMENT
+FOREACH       ::= 'foreach' '(' TYPE ['&'] IDENTIFIER (',' TYPE ['&'] INDENTIFIER)* ':' ASSIGN ')' STATEMENT
 WHILE         ::= 'while' '(' ASSIGN ')' STATEMENT
 DOWHILE       ::= 'do' STATEMENT 'while' '(' ASSIGN ')' ';'
 RETURN        ::= 'return' ASSIGN? ';'

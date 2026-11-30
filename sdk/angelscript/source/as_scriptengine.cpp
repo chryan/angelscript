@@ -498,6 +498,12 @@ int asCScriptEngine::SetEngineProperty(asEEngineProp property, asPWORD value)
 		tok.InitJumpTable();
 		break;
 
+	case asEP_ALLOW_REFERENCE_VARIABLES:
+		if (value > 1)
+			return asINVALID_ARG;
+		ep.allowReferenceVariables = value ? true : false;
+		break;
+
 	default:
 		return asINVALID_ARG;
 	}
@@ -630,6 +636,9 @@ asPWORD asCScriptEngine::GetEngineProperty(asEEngineProp property) const
 	case asEP_FOREACH_SUPPORT:
 		return ep.foreachSupport;
 
+	case asEP_ALLOW_REFERENCE_VARIABLES:
+		return ep.allowReferenceVariables;
+
 	default:
 		return 0;
 	}
@@ -708,6 +717,7 @@ asCScriptEngine::asCScriptEngine()
 		ep.memberInitMode                = 1;         // 0 = pre 2.38.0, members with init expr in declaration are initialized after super(), 1 = all members initialized in beginning, except if explicitly initialized in body
 		ep.boolConversionMode            = 0;         // 0 = only do use opImplConv for registered value type, 1 = use also opConv in contextual conversion even for reference types
 		ep.foreachSupport                = true;
+		ep.allowReferenceVariables       = false;
 	}
 
 	gc.engine = this;

@@ -1710,10 +1710,8 @@ bool Test()
 			TEST_FAILED;
 
 		if( bout.buffer != "test (2, 1) : Info    : Compiling void func(int)\n"
-		                   "test (3, 5) : Error   : Expected identifier\n"
-		                   "test (3, 5) : Error   : Instead found '&'\n"
-		                   "test (4, 5) : Error   : Expected identifier\n"
-		                   "test (4, 5) : Error   : Instead found '&'\n" )
+		                   "test (3, 5) : Error   : Reference variables are not enabled (asEP_ALLOW_REFERENCE_VARIABLES)\n"
+		                   "test (4, 5) : Error   : Reference variables are not enabled (asEP_ALLOW_REFERENCE_VARIABLES)\n" )
 		{
 			PRINTF("%s", bout.buffer.c_str());
 			TEST_FAILED;
@@ -1726,8 +1724,7 @@ bool Test()
 		if( r >= 0 )
 			TEST_FAILED;
 
-		if( bout.buffer != "test (1, 5) : Error   : Expected identifier\n"
-		                   "test (1, 5) : Error   : Instead found '&'\n" )
+		if( bout.buffer != "test (1, 5) : Error   : Only local variables can be declared as references\n" )
 		{
 			PRINTF("%s", bout.buffer.c_str());
 			TEST_FAILED;

@@ -176,6 +176,14 @@ expected, e.g. in conditions.
 By turning off this property the support for \ref while "foreach loops" is disabled. This option was added to provide 
 backwards compatibility for existing scripts before 2.38.0 that may be using the reserved keyword <tt>foreach</tt>.
 
+\ref asEP_ALLOW_REFERENCE_VARIABLES
+
+By turning on this option scripts can declare local variables and <code>foreach</code> items as references, e.g. 
+<code>int &r = x;</code>. A reference variable must be initialized when it is declared, and refers to the same 
+value for as long as it is in scope. As with \ref asEP_ALLOW_UNSAFE_REFERENCES, the compiler doesn't guarantee that 
+the referred value stays alive, so the application must make sure the values scripts refer to outlive the references. 
+See \ref doc_script_statement_refvar.
+
 \ref asEP_MEMBER_INIT_MODE
 
 When this property to 0, the class members with an initialization expression in the declaration will always be initialized 

@@ -44,6 +44,30 @@ what is defined by the object's default constructor.
 
 \see \ref doc_datatypes_auto
 
+\subsection doc_script_statement_refvar Reference variables
+
+<pre>
+  int x = 1;
+  int &r = x;
+  r = 5;              // x is now 5
+  const int &c = x;   // c can be read, but not changed
+  obj &o = arr[2];    // o refers to the element in the array
+</pre>
+
+If the application has turned on \ref asEP_ALLOW_REFERENCE_VARIABLES, local variables can be declared as 
+references by placing a <code>&</code> between the type and the name. A reference variable refers to an existing 
+value instead of holding its own, so reading and changing it reads and changes the value it refers to. The 
+<code>&</code> applies to every variable in the declaration, the same way as <code>\@</code> does.
+
+A reference variable must be initialized with <code>=</code> when it is declared, and can't be changed to refer to 
+something else later. It must refer to a variable, a property, an array element or a value returned by reference 
+from a function, never to a temporary value such as the result of an expression or a value returned by value. A 
+reference variable to a non-const type can't refer to a const value. Only local variables can be references; global 
+variables and class members can't.
+
+The reference doesn't keep the value alive. If the value is destroyed while the reference is still in scope, for 
+example by removing the element from the array, the reference is no longer valid and must not be used.
+
 
 
 
@@ -185,6 +209,16 @@ The type and number of values that can be used for the container depends on the 
 <code>foreach</code> loops will have a set of methods to allow the compiler to build the logic for iterating over the elements.
 
 If the container is modified while still within the <code>foreach</code> loop, e.g. an element is removed or added, the behavior is undefined.
+
+If the application has turned on \ref asEP_ALLOW_REFERENCE_VARIABLES, the values can also be declared as 
+\ref doc_script_statement_refvar "references", so the loop can change the elements in the container. This requires 
+the container's <code>opForValue</code> methods to return references.
+
+<pre>
+  array<int> arr = {1,2,3};
+  foreach( int &val : arr )
+     val *= 2;
+</pre>
 
 \see \ref doc_script_class_foreach_ops 
 

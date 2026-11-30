@@ -3172,6 +3172,17 @@ void asCCompiler::CompileDeclaration(asCScriptNode *decl, asCByteCode *bc)
 
 	// Declare all variables in this declaration
 	asCScriptNode *node = decl->firstChild->next;
+	bool isReference = false;
+	if( node && node->nodeType == snDataType )
+	{
+		if( !engine->ep.allowReferenceVariables )
+		{
+			Error(TXT_REF_VAR_NOT_ENABLED, node);
+			return;
+		}
+		isReference = true;
+		node = node->next;
+	}
 	while( node )
 	{
 		// If this is an auto type, we have to compile the assignment now to figure out the type
@@ -3187,6 +3198,41 @@ void asCCompiler::CompileDeclaration(asCScriptNode *decl, asCByteCode *bc)
 				// in CompileAutoType.
 				return;
 			}
+			if( isReference && type.IsObjectHandle() && !type.IsHandleToAuto() )
+				type.MakeHandle(false);
+		}
+
+		if( isReference )
+		{
+			asCString name(&script->code[node->tokenPos], node->tokenLength);
+			if( type.IsObjectHandle() )
+			{
+				Error(TXT_REF_VAR_TO_HANDLE, node);
+				return;
+			}
+			if( node->next == 0 || node->next->nodeType != snAssignment )
+			{
+				asCString str;
+				str.Format(TXT_REF_VAR_s_MUST_BE_INITIALIZED, name.AddressOf());
+				Error(str, node);
+				return;
+			}
+
+			asCDataType varType = type;
+			varType.MakeReference(true);
+			int offset = AllocateVariable(varType, false, false, true);
+			if( DeclareVariable(name, varType, offset, bc, node) < 0 )
+				return;
+
+			asCExprContext expr(engine);
+			asCExprContext *init = preCompiled ? &compiledCtx : &expr;
+			if( !preCompiled && CompileAssignment(node->next, &expr) < 0 )
+				return;
+			if( CompileReferenceVariableInit(init, varType, offset, node, bc) < 0 )
+				return;
+
+			node = node->next->next;
+			continue;
 		}
 
 		// Is the type allowed?
@@ -3264,6 +3310,65 @@ void asCCompiler::CompileDeclaration(asCScriptNode *decl, asCByteCode *bc)
 	}
 
 	bc->OptimizeLocally(tempVariableOffsets);
+}
+
+int asCCompiler::CompileReferenceVariableInit(asCExprContext *expr, const asCDataType &varType, int offset, asCScriptNode *errNode, asCByteCode *bc)
+{
+	if( ProcessPropertyGetAccessor(expr, errNode) < 0 )
+		return -1;
+
+	asCDataType to = varType;
+	to.MakeReference(false);
+
+	if( (expr->type.dataType.IsObject() || expr->type.dataType.IsFuncdef()) &&
+		(expr->type.dataType.GetTypeInfo() != to.GetTypeInfo() || expr->type.dataType.IsObjectHandle()) )
+		ImplicitConversion(expr, to, errNode, asIC_IMPLICIT_CONV, true, false);
+
+	if( !expr->type.dataType.IsEqualExceptRefAndConst(to) || expr->type.dataType.IsObjectHandle() )
+	{
+		asCString str;
+		str.Format(TXT_CANT_IMPLICITLY_CONVERT_s_TO_s, expr->type.dataType.Format(outFunc->nameSpace).AddressOf(), varType.Format(outFunc->nameSpace).AddressOf());
+		Error(str, errNode);
+		return -1;
+	}
+
+	if( expr->type.isTemporary || (expr->type.isConstant && !expr->type.isVariable) )
+	{
+		Error(TXT_REF_VAR_TO_TEMPORARY, errNode);
+		return -1;
+	}
+
+	if( !to.IsReadOnly() && expr->type.dataType.IsReadOnly() )
+	{
+		Error(TXT_REF_VAR_TO_CONST, errNode);
+		return -1;
+	}
+
+	if( expr->type.dataType.IsObject() || expr->type.dataType.IsFuncdef() )
+		Dereference(expr, true);
+	else if( expr->type.isVariable && !expr->type.dataType.IsReference() )
+	{
+		IsVariableInitialized(&expr->type, errNode);
+		expr->bc.InstrSHORT(asBC_PSF, (short)expr->type.stackOffset);
+	}
+	else
+		expr->bc.Instr(asBC_PshRPtr);
+
+	expr->bc.Instr(asBC_PopRPtr);
+#if AS_PTR_SIZE == 1
+	expr->bc.InstrSHORT(asBC_CpyRtoV4, (short)offset);
+#else
+	expr->bc.InstrSHORT(asBC_CpyRtoV8, (short)offset);
+#endif
+
+	ProcessDeferredParams(expr);
+	bc->AddCode(&expr->bc);
+
+	sVariable *v = variables->GetVariableByOffset(offset);
+	if( v )
+		v->isInitialized = true;
+
+	return 0;
 }
 
 // Returns true if the initialization expression is a constant expression
@@ -5309,13 +5414,21 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 		// Datatype of the item
 		asASSERT(rangeNode->nodeType == snDataType);
 		asCDataType itemDt = builder->CreateDataTypeFromNode(rangeNode, script, outFunc->nameSpace, false, outFunc->objectType, true, 0, 0, &m_namespaceVisibility);
+
+		asASSERT(rangeNode->next->nodeType == snDataType);
+		itemDt = builder->ModifyDataTypeFromNode(itemDt, rangeNode->next, script, 0, 0);
+		if( itemDt.IsReference() && !engine->ep.allowReferenceVariables )
+		{
+			Error(TXT_REF_VAR_NOT_ENABLED, rangeNode->next);
+			return;
+		}
 		itemDataTypes.PushLast(itemDt);
 
 		// Identifier
-		asASSERT(rangeNode->next->nodeType == snIdentifier);
-		itemNodes.PushLast(rangeNode->next);
+		asASSERT(rangeNode->next->next->nodeType == snIdentifier);
+		itemNodes.PushLast(rangeNode->next->next);
 
-		rangeNode = rangeNode->next->next;
+		rangeNode = rangeNode->next->next->next;
 	}
 
 	//---------------------------------------
@@ -5484,7 +5597,10 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 
 					bool isConst = itemDataTypes[i].IsReadOnly() || (retFlags & asTM_CONST);
 					asCDataType dt = asCDataType::CreateById(engine, retTid, isConst);
-					dt.MakeHandle(true); // Always use handle for auto if possible
+					if( itemDataTypes[i].IsReference() )
+						dt.MakeReference(true);
+					else
+						dt.MakeHandle(true); // Always use handle for auto if possible
 					itemDataTypes[i] = dt;
 				}
 			}
@@ -5689,7 +5805,13 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 		asCDataType& itemDt = itemDataTypes[i];
 		asCScriptNode* itemNode = itemNodes[i];
 
-		int itemOffset = AllocateVariable(itemDt, false);
+		if( itemDt.IsReference() && itemDt.IsObjectHandle() )
+		{
+			Error(TXT_REF_VAR_TO_HANDLE, itemNode);
+			return;
+		}
+
+		int itemOffset = AllocateVariable(itemDt, false, false, itemDt.IsReference());
 		asCString itemName(&script->code[itemNode->tokenPos], itemNode->tokenLength);
 		if (DeclareVariable(itemName, itemDt, itemOffset, &itemNBC, node) < 0)
 			return;
@@ -5721,9 +5843,15 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 		UNUSED_VAR(r);
 		asASSERT(r >= 0);
 
-		CompileInitializationWithAssignment(
-			&itemNBC, itemDt, itemNode->prev, itemOffset, NULL, asVGM_VARIABLE, rangeNode, &opForValueNExpr
-		);
+		if( itemDt.IsReference() )
+		{
+			if( CompileReferenceVariableInit(&opForValueNExpr, itemDt, itemOffset, itemNode, &itemNBC) < 0 )
+				return;
+		}
+		else
+			CompileInitializationWithAssignment(
+				&itemNBC, itemDt, itemNode->prev->prev, itemOffset, NULL, asVGM_VARIABLE, rangeNode, &opForValueNExpr
+			);
 
 		// Suppress the compiler warning of uninitialized variable
 		variables->GetVariableByOffset(itemOffset)->isInitialized = true;

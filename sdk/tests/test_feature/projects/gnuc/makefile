@@ -68,6 +68,7 @@ SRCNAMES = \
   test_float.cpp \
   test_for.cpp \
   test_foreach.cpp \
+  test_refvar.cpp \
   test_funcoverload.cpp \
   test_functionptr.cpp \
   test_garbagecollect.cpp \

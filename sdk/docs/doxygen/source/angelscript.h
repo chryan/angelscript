@@ -299,6 +299,8 @@ enum asEEngineProp
 	asEP_BOOL_CONVERSION_MODE               = 39,
 	//! Enable foreach support. Default: true
 	asEP_FOREACH_SUPPORT                    = 40,
+	//! Allow local variables and foreach items to be declared as references, e.g. int &r = x;. Default: false
+	asEP_ALLOW_REFERENCE_VARIABLES          = 41,
 
 	asEP_LAST_PROPERTY
 };

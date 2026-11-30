@@ -3006,6 +3006,13 @@ bool asCParser::IsVarDecl()
 	// Jump to the token after the type
 	RewindTo(&t1);
 	GetToken(&t1);
+
+	bool isReference = false;
+	if( t1.type == ttAmp )
+	{
+		isReference = true;
+		GetToken(&t1);
+	}
 	
 	// The declaration needs to have a name
 	if( t1.type != ttIdentifier )
@@ -3016,6 +3023,11 @@ bool asCParser::IsVarDecl()
 
 	// It can be followed by an initialization
 	GetToken(&t1);
+	if( isReference )
+	{
+		RewindTo(&t);
+		return t1.type == ttAssignment;
+	}
 	if( t1.type == ttEndStatement || t1.type == ttAssignment || t1.type == ttListSeparator )
 	{
 		RewindTo(&t);
@@ -4151,7 +4163,7 @@ asCScriptNode *asCParser::ParseInitList()
 	UNREACHABLE_RETURN;
 }
 
-// BNF:1: VAR           ::= ('private'|'protected')? TYPE IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)? (',' IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)?)* ';'
+// BNF:1: VAR           ::= ('private'|'protected')? TYPE (('&' IDENTIFIER '=' EXPR (',' IDENTIFIER '=' EXPR)*) | (IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)? (',' IDENTIFIER (( '=' (INITLIST | EXPR)) | ARGLIST)?)*)) ';'
 asCScriptNode *asCParser::ParseDeclaration(bool isClassProp, bool isGlobalVar)
 {
 	asCScriptNode *node = CreateNode(snDeclaration);
@@ -4170,6 +4182,19 @@ asCScriptNode *asCParser::ParseDeclaration(bool isClassProp, bool isGlobalVar)
 	// Parse data type
 	node->AddChildLast(ParseType(true, false, !isClassProp));
 	if( isSyntaxError ) return node;
+
+	GetToken(&t);
+	RewindTo(&t);
+	if( t.type == ttAmp )
+	{
+		if( isClassProp || isGlobalVar )
+		{
+			Error(TXT_REF_VAR_ONLY_LOCAL, &t);
+			return node;
+		}
+		node->AddChildLast(ParseTypeMod(false));
+		if( isSyntaxError ) return node;
+	}
 
 	for(;;)
 	{
@@ -4596,7 +4621,7 @@ asCScriptNode *asCParser::ParseFor()
 	return node;
 }
 
-// BNF:8: FOREACH       ::= 'foreach' '(' TYPE IDENTIFIER (',' TYPE INDENTIFIER)* ':' ASSIGN ')' STATEMENT
+// BNF:8: FOREACH       ::= 'foreach' '(' TYPE ['&'] IDENTIFIER (',' TYPE ['&'] INDENTIFIER)* ':' ASSIGN ')' STATEMENT
 asCScriptNode *asCParser::ParseForEach()
 {
 	asCScriptNode* node = CreateNode(snForEach);
@@ -4626,8 +4651,7 @@ asCScriptNode *asCParser::ParseForEach()
 	{
 		// Item type
 		node->AddChildLast(ParseType(true, false, true));
-		// TODO: Support reference type
-		// node->AddChildLast(ParseTypeMod(false));
+		node->AddChildLast(ParseTypeMod(false));
 
 		// Identifier of item
 		node->AddChildLast(ParseIdentifier());

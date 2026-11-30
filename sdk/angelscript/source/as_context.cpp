@@ -6141,7 +6141,7 @@ void *asCContext::GetAddressOfVar(asUINT varIndex, asUINT stackLevel, bool dontD
 	// For object variables it's necessary to dereference the pointer to get the address of the value
 	// Reference parameters must also be dereferenced to give the address of the value
 	int pos = func->scriptData->variables[varIndex]->stackOffset;
-	if( (func->scriptData->variables[varIndex]->type.IsObject() && !func->scriptData->variables[varIndex]->type.IsObjectHandle()) || (pos <= 0) )
+	if( (func->scriptData->variables[varIndex]->type.IsObject() && !func->scriptData->variables[varIndex]->type.IsObjectHandle()) || (pos <= 0) || func->scriptData->variables[varIndex]->type.IsReference() )
 	{
 		// Determine if the object is really on the heap
 		bool onHeap = func->scriptData->variables[varIndex]->onHeap;
@@ -6164,11 +6164,8 @@ void *asCContext::GetAddressOfVar(asUINT varIndex, asUINT stackLevel, bool dontD
 		}
 
 		// If it wasn't an object on the heap, then check if it is a reference parameter
-		if( !onHeap && pos <= 0 )
-		{
-			if (func->scriptData->variables[varIndex]->type.IsReference())
-				onHeap = true;
-		}
+		if( !onHeap && func->scriptData->variables[varIndex]->type.IsReference() )
+			onHeap = true;
 
 		// If dontDereference is true then the application wants the address of the reference, rather than the value it refers to
 		if( onHeap && !dontDereference )
