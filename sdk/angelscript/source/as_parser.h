@@ -111,6 +111,8 @@ protected:
 	asCScriptNode *ParseCase();
 	asCScriptNode *ParseIf();
 	asCScriptNode *ParseFor();
+	asCScriptNode *ParseRangeFor(asCScriptNode *node);
+	bool           IsRangeFor();
 	asCScriptNode *ParseForEach();
 	asCScriptNode *ParseWhile();
 	asCScriptNode *ParseDoWhile();

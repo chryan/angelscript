@@ -4578,6 +4578,9 @@ asCScriptNode *asCParser::ParseFor()
 		return node;
 	}
 
+	if( IsRangeFor() )
+		return ParseRangeFor(node);
+
 	if( IsVarDecl() )
 		node->AddChildLast(ParseDeclaration());
 	else
@@ -4618,6 +4621,141 @@ asCScriptNode *asCParser::ParseFor()
 
 	node->AddChildLast(ParseStatement());
 
+	return node;
+}
+
+bool asCParser::IsRangeFor()
+{
+	sToken start;
+	GetToken(&start);
+	RewindTo(&start);
+
+	bool isRangeFor = false;
+	int depth = 0;
+	int questions = 0;
+	sToken t;
+	for(;;)
+	{
+		GetToken(&t);
+		if( t.type == ttEnd )
+			break;
+		if( t.type == ttOpenParenthesis || t.type == ttOpenBracket || t.type == ttStartStatementBlock )
+			++depth;
+		else if( t.type == ttCloseParenthesis || t.type == ttCloseBracket || t.type == ttEndStatementBlock )
+		{
+			if( depth == 0 )
+				break;
+			--depth;
+		}
+		else if( depth == 0 && t.type == ttEndStatement )
+			break;
+		else if( depth == 0 && t.type == ttQuestion )
+			++questions;
+		else if( depth == 0 && t.type == ttColon )
+		{
+			if( questions > 0 )
+				--questions;
+			else
+			{
+				isRangeFor = true;
+				break;
+			}
+		}
+	}
+	RewindTo(&start);
+	return isRangeFor;
+}
+
+asCScriptNode *asCParser::ParseRangeFor(asCScriptNode *node)
+{
+	node->nodeType = snForEach;
+
+	sToken typeStart;
+	GetToken(&typeStart);
+	sToken afterConst = typeStart;
+	if( afterConst.type == ttConst )
+		GetToken(&afterConst);
+	sToken afterType;
+	GetToken(&afterType);
+	if( afterType.type == ttAmp )
+		GetToken(&afterType);
+	const bool isBinding = afterConst.type == ttAuto && afterType.type == ttOpenBracket;
+	RewindTo(&typeStart);
+
+	asCScriptNode *type = 0;
+	if( isBinding )
+	{
+		type = CreateNode(snDataType);
+		if( type == 0 ) return 0;
+		if( typeStart.type == ttConst )
+			type->AddChildLast(ParseToken(ttConst));
+		type->AddChildLast(ParseDataType(false, true));
+	}
+	else
+		type = ParseType(true, false, true);
+	if( isSyntaxError ) return node;
+	asCScriptNode *typeMod = ParseTypeMod(false);
+	if( isSyntaxError ) return node;
+
+	sToken t;
+	GetToken(&t);
+	if( t.type == ttOpenBracket )
+	{
+		if( !isBinding )
+		{
+			Error("Structured bindings are declared with auto", &t);
+			return node;
+		}
+		node->tokenType = ttOpenBracket;
+		for( bool first = true;; first = false )
+		{
+			node->AddChildLast(first ? type : type->CreateCopy(engine));
+			node->AddChildLast(first ? typeMod : typeMod->CreateCopy(engine));
+			node->AddChildLast(ParseIdentifier());
+			if( isSyntaxError ) return node;
+
+			GetToken(&t);
+			if( t.type == ttListSeparator )
+				continue;
+			if( t.type != ttCloseBracket )
+			{
+				const char *tokens[] = {",", "]"};
+				Error(ExpectedOneOf(tokens, 2), &t);
+				Error(InsteadFound(t), &t);
+				return node;
+			}
+			break;
+		}
+	}
+	else
+	{
+		RewindTo(&t);
+		node->AddChildLast(type);
+		node->AddChildLast(typeMod);
+		node->AddChildLast(ParseIdentifier());
+		if( isSyntaxError ) return node;
+	}
+
+	GetToken(&t);
+	if( t.type != ttColon )
+	{
+		Error(ExpectedToken(":"), &t);
+		Error(InsteadFound(t), &t);
+		return node;
+	}
+
+	node->AddChildLast(ParseAssignment());
+	if( isSyntaxError ) return node;
+
+	GetToken(&t);
+	if( t.type != ttCloseParenthesis )
+	{
+		Error(ExpectedToken(")"), &t);
+		Error(InsteadFound(t), &t);
+		return node;
+	}
+
+	node->AddChildLast(ParseStatement());
 	return node;
 }
 

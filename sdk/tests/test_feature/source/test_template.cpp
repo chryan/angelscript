@@ -271,6 +271,17 @@ static void ScriptTestGen(asIScriptGeneric* gen)
 		assert(false);
 }
 
+static void TypeIdOf_Generic(asIScriptGeneric* gen)
+{
+	gen->SetReturnDWord(gen->GetFunction()->GetSubTypeId(0));
+}
+
+static int g_token = 0;
+static void Pick_Generic(asIScriptGeneric* gen)
+{
+	gen->SetReturnAddress(&g_token);
+}
+
 bool error = false;
 void print(void* p, int typeId)
 {
@@ -305,6 +316,54 @@ bool Test()
 			PRINTF("%s", bout.buffer.c_str());
 			TEST_FAILED;
 		}
+	}
+
+	// Explicit subtypes of template functions are resolved from the calling function's namespace
+	{
+		asIScriptEngine* engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+		engine->RegisterGlobalFunction("int typeIdOf<T>()", asFUNCTION(TypeIdOf_Generic), asCALL_GENERIC);
+		engine->SetDefaultNamespace("eng");
+		engine->RegisterObjectType("Context", 0, asOBJ_REF | asOBJ_NOCOUNT);
+		engine->RegisterObjectBehaviour("Context", asBEHAVE_FACTORY, "Context@ f()", asFUNCTION(make), asCALL_CDECL);
+		engine->RegisterObjectMethod("Context", "int typeIdOf<class T>()", asFUNCTION(TypeIdOf_Generic), asCALL_GENERIC);
+		engine->RegisterObjectMethod("Context", "T& pick<class T>()", asFUNCTION(Pick_Generic), asCALL_GENERIC);
+		engine->SetDefaultNamespace("game");
+		engine->RegisterObjectType("Token", sizeof(int), asOBJ_VALUE | asOBJ_POD | asOBJ_APP_PRIMITIVE);
+		engine->SetDefaultNamespace("");
+
+		asIScriptModule* mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+			"using namespace eng; \n"
+			"namespace game { \n"
+			"  void use(Context& c) \n"
+			"  { \n"
+			"    Token t = c.pick<Token>(); \n"
+			"    c.pick<Token>() = t; \n"
+			"  } \n"
+			"  void inside() \n"
+			"  { \n"
+			"    assert(typeIdOf<Token>() == typeIdOf<game::Token>()); \n"
+			"    Context c; \n"
+			"    assert(c.typeIdOf<Token>() == c.typeIdOf<game::Token>()); \n"
+			"    use(c); \n"
+			"  } \n"
+			"} \n"
+			);
+		r = mod->Build();
+		if (r < 0)
+			TEST_FAILED;
+		r = ExecuteString(engine, "game::inside();", mod);
+		if (r != asEXECUTION_FINISHED)
+			TEST_FAILED;
+		if (bout.buffer != "")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+		engine->ShutDownAndRelease();
 	}
 
 	// Templated function with value type

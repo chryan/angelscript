@@ -31,6 +31,48 @@ static void InspectRef_Generic(asIScriptGeneric*)
 	}
 }
 
+struct Bag
+{
+	int items[3];
+};
+
+static Bag g_bag = {{1, 2, 3}};
+
+static void Bag_Construct(asIScriptGeneric* gen)
+{
+	new (gen->GetObject()) Bag{{1, 2, 3}};
+}
+
+static void Bag_Destruct(asIScriptGeneric*)
+{
+}
+
+static void Bag_ForBegin(asIScriptGeneric* gen)
+{
+	gen->SetReturnDWord(0);
+}
+
+static void Bag_ForEnd(asIScriptGeneric* gen)
+{
+	gen->SetReturnByte(*(asUINT*)gen->GetAddressOfArg(0) >= 3);
+}
+
+static void Bag_ForNext(asIScriptGeneric* gen)
+{
+	gen->SetReturnDWord(*(asUINT*)gen->GetAddressOfArg(0) + 1);
+}
+
+static void Bag_ForValue(asIScriptGeneric* gen)
+{
+	Bag* bag = (Bag*)gen->GetObject();
+	gen->SetReturnAddress(&bag->items[*(asUINT*)gen->GetAddressOfArg(0)]);
+}
+
+static void GetBag_Generic(asIScriptGeneric* gen)
+{
+	gen->SetReturnAddress(&g_bag);
+}
+
 static asIScriptEngine* CreateEngine(CBufferedOutStream& bout, bool enable)
 {
 	asIScriptEngine* engine = asCreateScriptEngine();
@@ -43,6 +85,15 @@ static asIScriptEngine* CreateEngine(CBufferedOutStream& bout, bool enable)
 	engine->RegisterObjectProperty("Point", "float y", asOFFSET(Point, y));
 	engine->RegisterGlobalFunction("int &getValue()", asFUNCTION(GetValue_Generic), asCALL_GENERIC);
 	engine->RegisterGlobalFunction("void inspectRef()", asFUNCTION(InspectRef_Generic), asCALL_GENERIC);
+	engine->RegisterObjectType("Bag", sizeof(Bag), asOBJ_VALUE | asOBJ_APP_CLASS_CD);
+	engine->RegisterObjectBehaviour("Bag", asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(Bag_Construct), asCALL_GENERIC);
+	engine->RegisterObjectBehaviour("Bag", asBEHAVE_DESTRUCT, "void f()", asFUNCTION(Bag_Destruct), asCALL_GENERIC);
+	engine->RegisterObjectMethod("Bag", "uint opForBegin() const", asFUNCTION(Bag_ForBegin), asCALL_GENERIC);
+	engine->RegisterObjectMethod("Bag", "bool opForEnd(uint) const", asFUNCTION(Bag_ForEnd), asCALL_GENERIC);
+	engine->RegisterObjectMethod("Bag", "uint opForNext(uint) const", asFUNCTION(Bag_ForNext), asCALL_GENERIC);
+	engine->RegisterObjectMethod("Bag", "int &opForValue(uint)", asFUNCTION(Bag_ForValue), asCALL_GENERIC);
+	engine->RegisterObjectMethod("Bag", "const int &opForValue(uint) const", asFUNCTION(Bag_ForValue), asCALL_GENERIC);
+	engine->RegisterGlobalFunction("Bag &getBag()", asFUNCTION(GetBag_Generic), asCALL_GENERIC);
 	return engine;
 }
 
@@ -118,6 +169,58 @@ static const char* g_script =
 	"    pt.x = 4; \n"
 	"  assert(pts[0].x == 4 && pts[1].x == 4); \n"
 	"} \n"
+	"void ranges() \n"
+	"{ \n"
+	"  Bag b; \n"
+	"  foreach (int &v : b) \n"
+	"    v *= 10; \n"
+	"  int sum = 0; \n"
+	"  foreach (const int &v : b) \n"
+	"    sum += v; \n"
+	"  assert(sum == 60); \n"
+	"  const Bag &cb = b; \n"
+	"  foreach (const int &v : cb) \n"
+	"    sum += v; \n"
+	"  assert(sum == 120); \n"
+	"  foreach (int &v : getBag()) \n"
+	"    v += 1; \n"
+	"} \n"
+	"void rangefor() \n"
+	"{ \n"
+	"  array<int> a = {1, 2, 3}; \n"
+	"  for (int &item : a) \n"
+	"    item *= 2; \n"
+	"  assert(a[0] == 2 && a[2] == 6); \n"
+	"  int sum = 0; \n"
+	"  for (const int &item : a) \n"
+	"    sum += item; \n"
+	"  assert(sum == 12); \n"
+	"  for (auto &item : a) \n"
+	"    item += 1; \n"
+	"  assert(a[0] == 3 && a[2] == 7); \n"
+	"  int copied = 0; \n"
+	"  for (int item : a) \n"
+	"  { item = 100; copied += item; } \n"
+	"  assert(a[0] == 3 && copied == 300); \n"
+	"  sum = 0; \n"
+	"  for (auto [item, i] : a) \n"
+	"  { item += 10; sum += i; } \n"
+	"  assert(a[0] == 13 && a[1] == 15 && a[2] == 17 && sum == 3); \n"
+	"  for (const auto [item, i] : a) \n"
+	"    sum += item; \n"
+	"  assert(sum == 3 + 13 + 15 + 17); \n"
+	"  Bag b; \n"
+	"  for (auto [v] : b) \n"
+	"    v *= 2; \n"
+	"  sum = 0; \n"
+	"  for (const int &v : b) \n"
+	"    sum += v; \n"
+	"  assert(sum == 12); \n"
+	"  int n = 0; \n"
+	"  for (int i = 0, j = (n > 0 ? 1 : 2); i < j; i++) \n"
+	"    n += 1; \n"
+	"  assert(n == 2); \n"
+	"} \n"
 	"void inspect() \n"
 	"{ \n"
 	"  int x = 42; \n"
@@ -136,7 +239,8 @@ static const char* g_script =
 static bool RunAll(asIScriptEngine* engine, asIScriptModule* mod)
 {
 	bool fail = false;
-	const char* functions[] = {"locals()", "objects()", "arrays()", "inspect()"};
+	const char* functions[] = {"locals()", "objects()", "arrays()", "ranges()", "rangefor()", "inspect()"};
+	g_bag = Bag{{1, 2, 3}};
 	for (asUINT n = 0; n < sizeof(functions) / sizeof(functions[0]); n++)
 	{
 		int r = ExecuteString(engine, functions[n], mod);
@@ -149,6 +253,8 @@ static bool RunAll(asIScriptEngine* engine, asIScriptModule* mod)
 	if (g_value != 7)
 		TEST_FAILED;
 	if (g_inspected != 42)
+		TEST_FAILED;
+	if (g_bag.items[0] != 2 || g_bag.items[1] != 3 || g_bag.items[2] != 4)
 		TEST_FAILED;
 
 	int r = ExecuteString(engine, "throws()", mod);

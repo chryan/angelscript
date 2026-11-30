@@ -5453,16 +5453,32 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 
 	asCDataType rangeDt = rangeExpr.type.dataType;
 	rangeDt.MakeReference(false);
-	if (rangeDt.SupportHandles()) rangeDt.MakeHandle(true);
-	int rangeOffset = AllocateVariable(rangeDt, false);
+
+	const bool rangeByReference = engine->ep.allowReferenceVariables &&
+		rangeDt.IsObject() && !rangeDt.IsObjectHandle() && !rangeDt.SupportHandles() &&
+		!rangeExpr.type.isTemporary && !(rangeExpr.type.isConstant && !rangeExpr.type.isVariable);
+
+	if (!rangeByReference && rangeDt.SupportHandles()) rangeDt.MakeHandle(true);
+	if (rangeByReference) rangeDt.MakeReference(true);
+	int rangeOffset = AllocateVariable(rangeDt, false, false, rangeByReference);
 	if (DeclareVariable("", rangeDt, rangeOffset, &rangeExpr.bc, node) < 0)
 		return;
 
-	// If the range object is stored as a handle then it is necessary to dereference the pointer, otherwise use the variable pointer directly
-	asEBCInstr rangeLoadInstruction = rangeDt.IsObjectHandle() ? asBC_PshVPtr : asBC_PSF;
+	// If the range object is stored as a handle or a reference then it is necessary to dereference the pointer, otherwise use the variable pointer directly
+	asEBCInstr rangeLoadInstruction = (rangeDt.IsObjectHandle() || rangeByReference) ? asBC_PshVPtr : asBC_PSF;
 
-	CompileInitializationWithAssignment(&rangeExpr.bc, rangeDt, rangeNode, rangeOffset, 0, asVGM_VARIABLE, rangeNode, &rangeExpr);
-	ProcessDeferredParams(&rangeExpr);
+	if (rangeByReference)
+	{
+		asCByteCode rangeInitBC(engine);
+		if (CompileReferenceVariableInit(&rangeExpr, rangeDt, rangeOffset, rangeNode, &rangeInitBC) < 0)
+			return;
+		rangeExpr.bc.AddCode(&rangeInitBC);
+	}
+	else
+	{
+		CompileInitializationWithAssignment(&rangeExpr.bc, rangeDt, rangeNode, rangeOffset, 0, asVGM_VARIABLE, rangeNode, &rangeExpr);
+		ProcessDeferredParams(&rangeExpr);
+	}
 	rangeExpr.bc.OptimizeLocally(tempVariableOffsets);
 
 	//---------------------------------------
@@ -5597,7 +5613,8 @@ void asCCompiler::CompileForEachStatement(asCScriptNode* node, asCByteCode* bc)
 
 					bool isConst = itemDataTypes[i].IsReadOnly() || (retFlags & asTM_CONST);
 					asCDataType dt = asCDataType::CreateById(engine, retTid, isConst);
-					if( itemDataTypes[i].IsReference() )
+					const bool bindsReference = node->tokenType == ttOpenBracket && (retFlags & asTM_INOUTREF) && engine->ep.allowReferenceVariables;
+					if( itemDataTypes[i].IsReference() || bindsReference )
 						dt.MakeReference(true);
 					else
 						dt.MakeHandle(true); // Always use handle for auto if possible
@@ -13286,7 +13303,7 @@ int asCCompiler::InstantiateTemplateFunctions(asCArray<int>& funcs, asCScriptNod
 				Error(msg, startNode);
 				return -1;
 			}
-			dataTypes.PushLast(builder->CreateDataTypeFromNode(types, script, func->nameSpace, func->objectType, 0, true, 0, 0, &m_namespaceVisibility));
+			dataTypes.PushLast(builder->CreateDataTypeFromNode(types, script, outFunc->nameSpace, false, outFunc->objectType, true, 0, 0, &m_namespaceVisibility));
 			types = types->next;
 		}
 		
