@@ -236,6 +236,23 @@ static const char* g_script =
 	"  ra[5] = 1; \n"
 	"} \n";
 
+static std::string g_picked;
+
+static void SlotConstruct_Generic(asIScriptGeneric* gen)
+{
+	*(int*)gen->GetObject() = 0;
+}
+
+static void SlotAssign_Generic(asIScriptGeneric* gen)
+{
+	asIScriptFunction* func = (asIScriptFunction*)gen->GetArgObject(0);
+	*(int*)gen->GetObject() = func ? func->GetId() : 0;
+	g_picked = func ? func->GetDeclaration() : "";
+	if (func)
+		func->Release();
+	gen->SetReturnAddress(gen->GetObject());
+}
+
 static bool RunAll(asIScriptEngine* engine, asIScriptModule* mod)
 {
 	bool fail = false;
@@ -389,6 +406,53 @@ bool Test()
 			TEST_FAILED;
 		}
 
+		engine->ShutDownAndRelease();
+	}
+
+	// Assigning a function name to a value whose opAssign takes a funcdef handle
+	// converts the name to that funcdef, which picks the matching overload
+	{
+		bout.buffer = "";
+		asIScriptEngine* engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		engine->RegisterFuncdef("int Pick(int)");
+		engine->RegisterObjectType("Slot", sizeof(int), asOBJ_VALUE | asOBJ_POD);
+		engine->RegisterObjectBehaviour("Slot", asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(SlotConstruct_Generic), asCALL_GENERIC);
+		engine->RegisterObjectMethod("Slot", "Slot& opAssign(Pick@)", asFUNCTION(SlotAssign_Generic), asCALL_GENERIC);
+		asIScriptModule* mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+			"int one(int a) { return a; } \n"
+			"int two(int a, int b) { return a + b; } \n"
+			"int two(int a) { return a * 2; } \n"
+			"void single() { Slot s; s = one; } \n"
+			"void overloaded() { Slot s; s = two; } \n");
+		r = mod->Build();
+		if (r < 0)
+			TEST_FAILED;
+		g_picked = "";
+		if (ExecuteString(engine, "single()", mod) != asEXECUTION_FINISHED || g_picked != "int one(int)")
+			TEST_FAILED;
+		g_picked = "";
+		if (ExecuteString(engine, "overloaded()", mod) != asEXECUTION_FINISHED || g_picked != "int two(int)")
+		{
+			PRINTF("picked %s\n", g_picked.c_str());
+			TEST_FAILED;
+		}
+
+		bout.buffer = "";
+		mod = engine->GetModule("bad", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("bad",
+			"int other(float a) { return 0; } \n"
+			"void bad() { Slot s; s = other; } \n");
+		r = mod->Build();
+		if (r >= 0)
+			TEST_FAILED;
+		if (bout.buffer != "bad (2, 1) : Info    : Compiling void bad()\n"
+		                   "bad (2, 24) : Error   : Can't implicitly convert from 'other' to 'Pick@'.\n")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
 		engine->ShutDownAndRelease();
 	}
 

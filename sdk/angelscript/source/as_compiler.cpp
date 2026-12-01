@@ -15518,6 +15518,36 @@ int asCCompiler::PrepareArgument2(asCExprContext *ctx, asCExprContext *arg, asCD
 
 bool asCCompiler::CompileOverloadedDualOperator(asCScriptNode *node, asCExprContext *lctx, asCExprContext *rctx, bool leftToRight, asCExprContext *ctx, bool isHandle, eTokenType token)
 {
+	// Montage: assigning a function name to an object whose opAssign takes a funcdef handle
+	// converts the name to that funcdef first, which picks the matching overload
+	if( rctx->IsGlobalFunc() && !isHandle && lctx->type.dataType.IsObject() && !lctx->type.dataType.IsObjectHandle() &&
+		(token == ttAssignment || (token == ttUnrecognizedToken && (node->tokenType == ttAssignment || node->tokenType == ttUnrecognizedToken))) )
+	{
+		asCObjectType *ot = CastToObjectType(lctx->type.dataType.GetTypeInfo());
+		for( asUINT n = 0; ot && n < ot->methods.GetLength(); n++ )
+		{
+			asCScriptFunction *func = engine->scriptFunctions[ot->methods[n]];
+			if( func && func->name == "opAssign" && func->parameterTypes.GetLength() == 1 && func->parameterTypes[0].IsFuncdef() )
+			{
+				asCDataType dt = func->parameterTypes[0];
+				dt.MakeReference(false);
+				ImplicitConversion(rctx, dt, node, asIC_IMPLICIT_CONV);
+				if( rctx->IsGlobalFunc() )
+				{
+					asCString name = rctx->methodName;
+					if( name.GetLength() > 2 && name[0] == ':' && name[1] == ':' )
+						name = name.SubString(2);
+					asCString str;
+					str.Format(TXT_CANT_IMPLICITLY_CONVERT_s_TO_s, name.AddressOf(), dt.Format(outFunc->nameSpace).AddressOf());
+					Error(str, node);
+					ctx->type.SetDummy();
+					return true;
+				}
+				break;
+			}
+		}
+	}
+
 	DetermineSingleFunc(lctx, node);
 	DetermineSingleFunc(rctx, node);
 
