@@ -277,6 +277,16 @@ static void TypeIdOf_Generic(asIScriptGeneric* gen)
 }
 
 static int g_token = 0;
+static void ReturnOne_Generic(asIScriptGeneric* gen)
+{
+	gen->SetReturnDWord(1);
+}
+
+static void ReturnTwo_Generic(asIScriptGeneric* gen)
+{
+	gen->SetReturnDWord(2);
+}
+
 static void Pick_Generic(asIScriptGeneric* gen)
 {
 	gen->SetReturnAddress(&g_token);
@@ -359,6 +369,52 @@ bool Test()
 		if (r != asEXECUTION_FINISHED)
 			TEST_FAILED;
 		if (bout.buffer != "")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+		engine->ShutDownAndRelease();
+	}
+
+	// A call that names no sub types uses the non-template overloads of a name that also has a template function
+	{
+		asIScriptEngine* engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+		engine->RegisterObjectType("Context", 0, asOBJ_REF | asOBJ_NOCOUNT);
+		engine->RegisterObjectBehaviour("Context", asBEHAVE_FACTORY, "Context@ f()", asFUNCTION(make), asCALL_CDECL);
+		engine->RegisterObjectMethod("Context", "int find<class T>(int)", asFUNCTION(ReturnOne_Generic), asCALL_GENERIC);
+		engine->RegisterObjectMethod("Context", "int find(float)", asFUNCTION(ReturnTwo_Generic), asCALL_GENERIC);
+		engine->RegisterGlobalFunction("int only<class T>(int)", asFUNCTION(ReturnOne_Generic), asCALL_GENERIC);
+
+		asIScriptModule* mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+			"void main() \n"
+			"{ \n"
+			"  Context c; \n"
+			"  assert(c.find<int>(3) == 1); \n"
+			"  assert(c.find(1.5f) == 2); \n"
+			"} \n"
+			);
+		r = mod->Build();
+		if (r < 0)
+			TEST_FAILED;
+		r = ExecuteString(engine, "main();", mod);
+		if (r != asEXECUTION_FINISHED)
+			TEST_FAILED;
+		if (bout.buffer != "")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+
+		bout.buffer = "";
+		mod->AddScriptSection("test", "int bad() { return only(3); } \n");
+		r = mod->Build();
+		if (r >= 0)
+			TEST_FAILED;
+		if (bout.buffer.find("Template 'only' expects 1 sub type(s)") == std::string::npos)
 		{
 			PRINTF("%s", bout.buffer.c_str());
 			TEST_FAILED;

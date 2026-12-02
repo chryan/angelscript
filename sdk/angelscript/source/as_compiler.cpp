@@ -13283,6 +13283,23 @@ int asCCompiler::CompileConstructCall(asCScriptNode *node, asCExprContext *ctx)
 int asCCompiler::InstantiateTemplateFunctions(asCArray<int>& funcs, asCScriptNode* types)
 {
 	asCScriptNode* startNode = types;
+
+	// Montage: a call that names no sub types uses the non-template overloads when there are any,
+	// so a template function and plain overloads can share a name
+	if( startNode == 0 || startNode->nodeType == snArgList )
+	{
+		bool hasPlainOverload = false;
+		for( asUINT i = 0; i < funcs.GetLength(); i++ )
+			if( builder->GetFunctionDescription(funcs[i])->templateSubTypes.GetLength() == 0 )
+				hasPlainOverload = true;
+		if( hasPlainOverload )
+		{
+			for( asUINT i = funcs.GetLength(); i-- > 0; )
+				if( builder->GetFunctionDescription(funcs[i])->templateSubTypes.GetLength() > 0 )
+					funcs.RemoveIndex(i);
+			return 0;
+		}
+	}
 	for ( asUINT i = 0; i < funcs.GetLength(); i++ )
 	{
 		asCScriptFunction* func = builder->GetFunctionDescription(funcs[i]);
