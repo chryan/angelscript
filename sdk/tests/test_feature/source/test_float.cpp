@@ -141,6 +141,74 @@ bool Test()
 		engine->ShutDownAndRelease();
 	}
 
+	// Literals round correctly, like a C++ compiler reads them (Montage fork)
+	{
+		engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
+		engine->SetMessageCallback(asMETHOD(COutStream, Callback), &out, asCALL_THISCALL);
+
+		float f1 = 0, f2 = 0, f3 = 0;
+		double d1 = 0, d2 = 0;
+		engine->RegisterGlobalProperty("float f1", &f1);
+		engine->RegisterGlobalProperty("float f2", &f2);
+		engine->RegisterGlobalProperty("float f3", &f3);
+		engine->RegisterGlobalProperty("double d1", &d1);
+		engine->RegisterGlobalProperty("double d2", &d2);
+		r = ExecuteString(engine, "f1 = 0.1f; f2 = 1.4e-45f; f3 = 16777217.0f; d1 = 0.1; d2 = 2.2250738585072014e-308;");
+		if( r != asEXECUTION_FINISHED )
+			TEST_FAILED;
+		if( f1 != 0.1f || f2 != 1.4e-45f || f3 != 16777217.0f || d1 != 0.1 || d2 != 2.2250738585072014e-308 )
+			TEST_FAILED;
+		r = ExecuteString(engine, "f1 = 1'000.5f; d1 = 1.25e1'0;");
+		if( r != asEXECUTION_FINISHED )
+			TEST_FAILED;
+		if( f1 != 1000.5f || d1 != 1.25e10 )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+	}
+
+	// The application provides the floating-point % and ** operators (Montage fork)
+	{
+		struct Functions
+		{
+			static float  ModFloat(float, float) { return 42.0f; }
+			static float  PowFloat(float, float) { return 43.0f; }
+			static double ModDouble(double, double) { return 44.0; }
+			static double PowDouble(double, double) { return 45.0; }
+		};
+		asSFloatFunctions functions = { Functions::ModFloat, Functions::PowFloat, Functions::ModDouble, Functions::PowDouble, 0 };
+		asSetFloatFunctions(functions);
+
+		engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
+		CBufferedOutStream bout;
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+
+		r = ExecuteString(engine, "float a = 5, b = 2; double c = 5, d = 2; \n"
+								  "assert( a % b == 42 && a ** b == 43 && c % d == 44 && c ** d == 45 ); \n"
+								  "assert( 5.0f % 2.0f == 42 && 5.0f ** 2.0f == 43 && 5.0 % 2.0 == 44 && 5.0 ** 2.0 == 45 ); \n");
+		if( r != asEXECUTION_FINISHED )
+			TEST_FAILED;
+
+		bout.buffer = "";
+		r = ExecuteString(engine, "double c = 5; int i = 2; double e = c ** i;");
+		if( r >= 0 )
+			TEST_FAILED;
+		if( bout.buffer != "ExecuteString (1, 39) : Error   : The application provides no '**' for this type\n" )
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+
+		asResetFloatFunctions();
+		bout.buffer = "";
+		r = ExecuteString(engine, "double c = 5; int i = 2; assert( c ** i == 25 && 5.5f % 2.0f == 1.5f );");
+		if( r != asEXECUTION_FINISHED )
+			TEST_FAILED;
+
+		engine->ShutDownAndRelease();
+	}
+
 	// Success
  	return fail;
 }

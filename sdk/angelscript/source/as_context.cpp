@@ -35,7 +35,7 @@
 // This class handles the execution of the byte code
 //
 
-#include <math.h> // fmodf() pow()
+#include <math.h> // isinf()
 
 #include "as_config.h"
 #include "as_context.h"
@@ -3797,7 +3797,7 @@ static const void *const dispatch_table[256] = {
 				SetInternalException(TXT_DIVIDE_BY_ZERO);
 				return;
 			}
-			*(float*)(l_fp - asBC_SWORDARG0(l_bc)) = fmodf(*(float*)(l_fp - asBC_SWORDARG1(l_bc)), divider);
+			*(float*)(l_fp - asBC_SWORDARG0(l_bc)) = asGetFloatFunctions().modFloat(*(float*)(l_fp - asBC_SWORDARG1(l_bc)), divider);
 		}
 		l_bc += 2;
 		NEXT_INSTRUCTION();
@@ -3852,7 +3852,7 @@ static const void *const dispatch_table[256] = {
 				return;
 			}
 
-			*(double*)(l_fp - asBC_SWORDARG0(l_bc)) = fmod(*(double*)(l_fp - asBC_SWORDARG1(l_bc)), divider);
+			*(double*)(l_fp - asBC_SWORDARG0(l_bc)) = asGetFloatFunctions().modDouble(*(double*)(l_fp - asBC_SWORDARG1(l_bc)), divider);
 			l_bc += 2;
 		}
 		NEXT_INSTRUCTION();
@@ -4772,7 +4772,7 @@ static const void *const dispatch_table[256] = {
 
 	INSTRUCTION(asBC_POWf):
 		{
-			float r = powf(*(float*)(l_fp - asBC_SWORDARG1(l_bc)), *(float*)(l_fp - asBC_SWORDARG2(l_bc)));
+			float r = asGetFloatFunctions().powFloat(*(float*)(l_fp - asBC_SWORDARG1(l_bc)), *(float*)(l_fp - asBC_SWORDARG2(l_bc)));
 			*(float*)(l_fp - asBC_SWORDARG0(l_bc)) = r;
 			if( r == HUGE_VALF || isinf(r) )
 			{
@@ -4791,7 +4791,7 @@ static const void *const dispatch_table[256] = {
 
 	INSTRUCTION(asBC_POWd):
 		{
-			double r = pow(*(double*)(l_fp - asBC_SWORDARG1(l_bc)), *(double*)(l_fp - asBC_SWORDARG2(l_bc)));
+			double r = asGetFloatFunctions().powDouble(*(double*)(l_fp - asBC_SWORDARG1(l_bc)), *(double*)(l_fp - asBC_SWORDARG2(l_bc)));
 			*(double*)(l_fp - asBC_SWORDARG0(l_bc)) = r;
 			if( r == HUGE_VAL || isinf(r) )
 			{
@@ -4810,7 +4810,7 @@ static const void *const dispatch_table[256] = {
 
 	INSTRUCTION(asBC_POWdi):
 		{
-			double r = pow(*(double*)(l_fp - asBC_SWORDARG1(l_bc)), *(int*)(l_fp - asBC_SWORDARG2(l_bc)));
+			double r = asGetFloatFunctions().powDoubleInt(*(double*)(l_fp - asBC_SWORDARG1(l_bc)), *(int*)(l_fp - asBC_SWORDARG2(l_bc)));
 			*(double*)(l_fp - asBC_SWORDARG0(l_bc)) = r;
 			if( r == HUGE_VAL || isinf(r) )
 			{

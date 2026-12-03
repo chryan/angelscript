@@ -32,7 +32,7 @@
 #include "as_config.h"
 
 #include <string.h>     // some compilers declare memcpy() here
-#include <math.h>       // pow()
+#include <charconv>     // std::from_chars()
 
 #if !defined(AS_NO_MEMORY_H)
 #include <memory.h>
@@ -74,100 +74,80 @@ int asCompareStrings(const char *str1, size_t len1, const char *str2, size_t len
 	return result;
 }
 
-double asStringScanDouble(const char *string, size_t *numScanned)
+// The scan keeps the digits, without separators, and converts them with
+// std::from_chars, which rounds correctly and doesn't depend on the locale
+// or on the C library's math functions.
+static size_t asStringScanDecimal(const char *string, asCString &digits)
 {
-	// I decided to do my own implementation of strtod() because this function
-	// doesn't seem to be present on all systems. iOS 5 for example doesn't appear 
-	// to include the function in the standard lib.
-	
-	// Another reason is that the standard implementation of strtod() is dependent
-	// on the locale on some systems, i.e. it may use comma instead of dot for 
-	// the decimal indicator. This can be avoided by forcing the locale to "C" with
-	// setlocale(), but this is another thing that is highly platform dependent.
-
-	double value = 0;
-	double fraction = 0.1;
-	int exponent = 0;
-	bool negativeExponent = false;
-	int c = 0;
-
-	// The tokenizer separates the sign from the number in   
-	// two tokens so we'll never have a sign to parse here
-
-	// Parse the integer value
+	size_t c = 0;
 	for( ;; )
 	{
-		if (string[c] >= '0' && string[c] <= '9')
-			value = value * 10 + double(string[c] - '0');
-		else if (string[c] == '\'' && string[c + 1] && string[c + 1] >= '0' && string[c + 1] <= '9')
-			; // skip separators
-		else 
+		if( string[c] >= '0' && string[c] <= '9' )
+			digits += string[c];
+		else if( !(string[c] == '\'' && string[c + 1] && string[c + 1] >= '0' && string[c + 1] <= '9') )
 			break;
-
 		c++;
 	}
 
 	if( string[c] == '.' )
 	{
+		digits += '.';
 		c++;
-
-		// Parse the fraction
 		for( ;; )
 		{
 			if( string[c] >= '0' && string[c] <= '9' )
-				value += fraction * double(string[c] - '0');
-			else if (string[c] == '\'' && string[c + 1] && string[c + 1] >= '0' && string[c + 1] <= '9')
-			{
-				// skip separators
-				c++;
-				continue;
-			}
-			else
+				digits += string[c];
+			else if( !(string[c] == '\'' && string[c + 1] && string[c + 1] >= '0' && string[c + 1] <= '9') )
 				break;
-
 			c++;
-			fraction *= 0.1;
 		}
 	}
 
 	if( string[c] == 'e' || string[c] == 'E' )
 	{
+		digits += 'e';
 		c++;
-
-		// Parse the sign of the exponent
-		if( string[c] == '-' )
+		if( string[c] == '-' || string[c] == '+' )
 		{
-			negativeExponent = true;
+			digits += string[c];
 			c++;
 		}
-		else if( string[c] == '+' )
-			c++;
-
-		// Parse the exponent value
 		for( ;; )
 		{
 			if( string[c] >= '0' && string[c] <= '9' )
-				exponent = exponent*10 + int(string[c] - '0');
-			else if (string[c] == '\'' && string[c + 1] && string[c + 1] >= '0' && string[c + 1] <= '9')
-				; // skip separators
-			else
+				digits += string[c];
+			else if( !(string[c] == '\'' && string[c + 1] && string[c + 1] >= '0' && string[c + 1] <= '9') )
 				break;
-
 			c++;
 		}
 	}
 
-	if( exponent )
-	{
-		if( negativeExponent )
-			exponent = -exponent;
-		value *= pow(10.0, exponent);
-	}
+	return c;
+}
+
+template <typename T>
+static T asStringScanReal(const char *string, size_t *numScanned)
+{
+	asCString digits;
+	size_t c = asStringScanDecimal(string, digits);
+
+	T value = 0;
+	std::from_chars(digits.AddressOf(), digits.AddressOf() + digits.GetLength(), value);
 
 	if( numScanned )
 		*numScanned = c;
 
 	return value;
+}
+
+double asStringScanDouble(const char *string, size_t *numScanned)
+{
+	return asStringScanReal<double>(string, numScanned);
+}
+
+float asStringScanFloat(const char *string, size_t *numScanned)
+{
+	return asStringScanReal<float>(string, numScanned);
 }
 
 // Converts a character to the decimal number based on the radix

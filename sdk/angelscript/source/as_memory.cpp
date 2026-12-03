@@ -44,6 +44,10 @@
 
 #include "as_config.h"
 #include "as_memory.h"
+
+#ifndef AS_NO_LIBM_FLOAT_FUNCTIONS
+#include <math.h>
+#endif
 #include "as_scriptnode.h"
 #include "as_bytecode.h"
 
@@ -180,6 +184,44 @@ void asFreeMem(void *mem)
 }
 
 } // extern "C"
+
+#ifndef AS_NO_LIBM_FLOAT_FUNCTIONS
+static double asPowDoubleInt(double base, int exponent)
+{
+	return pow(base, exponent);
+}
+
+static const asSFloatFunctions defaultFloatFunctions = { fmodf, powf, fmod, pow, asPowDoubleInt };
+#else
+static const asSFloatFunctions defaultFloatFunctions = { 0, 0, 0, 0, 0 };
+#endif
+
+static asSFloatFunctions floatFunctions = defaultFloatFunctions;
+
+extern "C"
+{
+
+// interface
+int asSetFloatFunctions(const asSFloatFunctions &functions)
+{
+	floatFunctions = functions;
+	return 0;
+}
+
+// interface
+int asResetFloatFunctions()
+{
+	floatFunctions = defaultFloatFunctions;
+	return 0;
+}
+
+} // extern "C"
+
+// interface
+const asSFloatFunctions &asGetFloatFunctions()
+{
+	return floatFunctions;
+}
 
 asCMemoryMgr::asCMemoryMgr()
 {

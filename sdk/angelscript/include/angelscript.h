@@ -411,6 +411,18 @@ enum asEFuncType
 typedef void (*asFUNCTION_t)();
 typedef void (*asGENFUNC_t)(asIScriptGeneric *);
 typedef void *(*asALLOCFUNC_t)(size_t);
+
+// The functions behind the floating-point % and ** operators. A null function makes
+// the operator a compile error. Without AS_NO_LIBM_FLOAT_FUNCTIONS the defaults are
+// the C library's fmodf, powf, pow and fmod.
+struct asSFloatFunctions
+{
+	float  (*modFloat)(float x, float y);
+	float  (*powFloat)(float base, float exponent);
+	double (*modDouble)(double x, double y);
+	double (*powDouble)(double base, double exponent);
+	double (*powDoubleInt)(double base, int exponent);
+};
 typedef void (*asFREEFUNC_t)(void *);
 typedef void (*asCLEANENGINEFUNC_t)(asIScriptEngine *);
 typedef void (*asCLEANMODULEFUNC_t)(asIScriptModule *);
@@ -590,6 +602,11 @@ extern "C"
 	AS_API int   asResetGlobalMemoryFunctions();
 	AS_API void *asAllocMem(size_t size);
 	AS_API void  asFreeMem(void *mem);
+
+	// Floating-point operators
+	AS_API int                       asSetFloatFunctions(const asSFloatFunctions &functions);
+	AS_API int                       asResetFloatFunctions();
+	AS_API const asSFloatFunctions  &asGetFloatFunctions();
 
 	// Auxiliary
 	AS_API asILockableSharedBool *asCreateLockableSharedBool();

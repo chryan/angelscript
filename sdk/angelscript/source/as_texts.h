@@ -386,6 +386,7 @@
 #define TXT_DIVIDE_BY_ZERO                "Divide by zero"
 #define TXT_DIVIDE_OVERFLOW               "Overflow in integer division"
 #define TXT_POW_OVERFLOW                  "Overflow in exponent operation"
+#define TXT_NO_FLOAT_FUNCTION_s           "The application provides no '%s' for this type"
 #define TXT_UNRECOGNIZED_BYTE_CODE        "Unrecognized byte code"
 #define TXT_INVALID_CALLING_CONVENTION    "Invalid calling convention"
 #define TXT_UNBOUND_FUNCTION              "Unbound function called"

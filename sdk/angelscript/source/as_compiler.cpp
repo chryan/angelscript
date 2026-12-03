@@ -35,7 +35,7 @@
 // The class that does the actual compilation of the functions
 //
 
-#include <math.h> // fmodf() pow()
+#include <math.h> // isinf()
 
 #ifdef _MSC_VER
 // Apparently a bug in MSVC (or perhaps Windows SDK) caused use HUGE_VALF to issue a warning
@@ -12195,7 +12195,7 @@ int asCCompiler::CompileExpressionValue(asCScriptNode *node, asCExprContext *ctx
 			// TODO: Check for overflow
 
 			size_t numScanned;
-			float v = float(asStringScanDouble(value.AddressOf(), &numScanned));
+			float v = asStringScanFloat(value.AddressOf(), &numScanned);
 			ctx->type.SetConstantF(asCDataType::CreatePrimitive(ttFloat, true), v);
 #ifndef AS_USE_DOUBLE_AS_FLOAT
 			// Don't check this if we have double as float, because then the whole token would be scanned (i.e. no f suffix)
@@ -16511,6 +16511,27 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 		return;
 	}
 
+	bool isMod = op == ttPercent || op == ttModAssign;
+	bool isPow = op == ttStarStar || op == ttPowAssign;
+	if( isMod || isPow )
+	{
+		const asSFloatFunctions &functions = asGetFloatFunctions();
+		bool missing = false;
+		if( lctx->type.dataType.IsFloatType() )
+			missing = isMod ? !functions.modFloat : !functions.powFloat;
+		else if( lctx->type.dataType.IsDoubleType() )
+			missing = isMod ? !functions.modDouble : (rctx->type.dataType.IsIntegerType() ? !functions.powDoubleInt : !functions.powDouble);
+		if( missing )
+		{
+			asCString str;
+			str.Format(TXT_NO_FLOAT_FUNCTION_s, isMod ? "%" : "**");
+			Error(str, node);
+
+			ctx->type.SetDummy();
+			return;
+		}
+	}
+
 	bool isConstant = lctx->type.isConstant && rctx->type.isConstant;
 
 	// Verify if we are dividing with a constant zero
@@ -16804,13 +16825,19 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 				if( rctx->type.GetConstantF() == 0 )
 					v = 0;
 				else
-					v = fmodf(lctx->type.GetConstantF(), rctx->type.GetConstantF());
+				{
+					if( asGetFloatFunctions().modFloat )
+						v = asGetFloatFunctions().modFloat(lctx->type.GetConstantF(), rctx->type.GetConstantF());
+				}
 			}
 			else if( op == ttStarStar )
 			{
-				v = powf(lctx->type.GetConstantF(), rctx->type.GetConstantF());
-				if( v == HUGE_VALF || isinf(v) )
-					Error(TXT_POW_OVERFLOW, node);
+				if( asGetFloatFunctions().powFloat )
+				{
+					v = asGetFloatFunctions().powFloat(lctx->type.GetConstantF(), rctx->type.GetConstantF());
+					if( v == HUGE_VALF || isinf(v) )
+						Error(TXT_POW_OVERFLOW, node);
+				}
 			}
 
 			ctx->type.SetConstantF(lctx->type.dataType, v);
@@ -16824,9 +16851,12 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 
 				if( op == ttStarStar || op == ttPowAssign )
 				{
-					v = pow(lctx->type.GetConstantD(), int(rctx->type.GetConstantDW()));
-					if( v == HUGE_VAL || isinf(v) )
-						Error(TXT_POW_OVERFLOW, node);
+					if( asGetFloatFunctions().powDoubleInt )
+					{
+						v = asGetFloatFunctions().powDoubleInt(lctx->type.GetConstantD(), int(rctx->type.GetConstantDW()));
+						if( v == HUGE_VAL || isinf(v) )
+							Error(TXT_POW_OVERFLOW, node);
+					}
 				}
 				else
 					asASSERT(false);  // Should not be possible
@@ -16850,14 +16880,17 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 				{
 					if( rctx->type.GetConstantD() == 0 )
 						v = 0;
-					else
-						v = fmod(lctx->type.GetConstantD(), rctx->type.GetConstantD());
+					else if( asGetFloatFunctions().modDouble )
+						v = asGetFloatFunctions().modDouble(lctx->type.GetConstantD(), rctx->type.GetConstantD());
 				}
 				else if( op == ttStarStar )
 				{
-					v = pow(lctx->type.GetConstantD(), rctx->type.GetConstantD());
-					if( v == HUGE_VAL || isinf(v))
-						Error(TXT_POW_OVERFLOW, node);
+					if( asGetFloatFunctions().powDouble )
+					{
+						v = asGetFloatFunctions().powDouble(lctx->type.GetConstantD(), rctx->type.GetConstantD());
+						if( v == HUGE_VAL || isinf(v))
+							Error(TXT_POW_OVERFLOW, node);
+					}
 				}
 			}
 
