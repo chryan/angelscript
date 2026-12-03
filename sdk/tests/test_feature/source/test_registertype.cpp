@@ -1968,7 +1968,7 @@ struct CTypeInfo
 	    // Unknown type
 #ifdef _MSC_VER
         // GNUC won't let us compile at all if this is here
-	    int ERROR_UnknownType[-1];
+	    int ERROR_UnknownType[sizeof(T) ? -1 : 1];
 #endif
 	    return 0;
     };

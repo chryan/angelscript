@@ -194,4 +194,4 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../angelscript/projects/cm
 target_link_libraries(test_feature ${ANGELSCRIPT_LIBRARY_NAME})
 target_include_directories(test_feature PRIVATE ../../../../angelscript/include)
 set_target_properties(test_feature PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/../../bin)
-set_target_properties(test_feature PROPERTIES CXX_STANDARD 11)
+set_target_properties(test_feature PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
