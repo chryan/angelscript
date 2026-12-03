@@ -191,12 +191,13 @@ static double asPowDoubleInt(double base, int exponent)
 	return pow(base, exponent);
 }
 
-static const asSFloatFunctions defaultFloatFunctions = { fmodf, powf, fmod, pow, asPowDoubleInt };
+#define AS_DEFAULT_FLOAT_FUNCTIONS { fmodf, powf, fmod, pow, asPowDoubleInt }
 #else
-static const asSFloatFunctions defaultFloatFunctions = { 0, 0, 0, 0, 0 };
+#define AS_DEFAULT_FLOAT_FUNCTIONS { 0, 0, 0, 0, 0 }
 #endif
 
-static asSFloatFunctions floatFunctions = defaultFloatFunctions;
+static const asSFloatFunctions defaultFloatFunctions = AS_DEFAULT_FLOAT_FUNCTIONS;
+static asSFloatFunctions floatFunctions = AS_DEFAULT_FLOAT_FUNCTIONS;
 
 extern "C"
 {
