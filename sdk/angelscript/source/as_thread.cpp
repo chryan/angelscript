@@ -412,17 +412,7 @@ asCThreadReadWriteLock::asCThreadReadWriteLock()
 	asASSERT( r == 0 );
 	UNUSED_VAR(r);
 #elif defined AS_WINDOWS_THREADS
-#if defined(_MSC_VER) && (WINAPI_FAMILY & WINAPI_FAMILY_PHONE_APP)
-	// Only the Ex versions are available on Windows Store
-
-	// Create a semaphore to allow up to maxReaders simultaneous readers
-	readLocks = CreateSemaphoreExW(NULL, maxReaders, maxReaders, 0, 0, 0);
-	// Create a critical section to synchronize writers
-	InitializeCriticalSectionEx(&writeLock, 4000, 0);
-#else
-	readLocks = CreateSemaphoreW(NULL, maxReaders, maxReaders, 0);
-	InitializeCriticalSection(&writeLock);
-#endif
+	InitializeSRWLock(&lock);
 #endif
 }
 
@@ -430,9 +420,6 @@ asCThreadReadWriteLock::~asCThreadReadWriteLock()
 {
 #if defined AS_POSIX_THREADS
 	pthread_rwlock_destroy(&lock);
-#elif defined AS_WINDOWS_THREADS
-	DeleteCriticalSection(&writeLock);
-	CloseHandle(readLocks);
 #endif
 }
 
@@ -441,19 +428,7 @@ void asCThreadReadWriteLock::AcquireExclusive()
 #if defined AS_POSIX_THREADS
 	pthread_rwlock_wrlock(&lock);
 #elif defined AS_WINDOWS_THREADS
-	// Synchronize writers, so only one tries to lock out the readers
-	EnterCriticalSection(&writeLock);
-
-	// Lock all reader out from the semaphore. Do this one by one,
-	// so the lock doesn't have to wait until there are no readers at all.
-	// If we try to lock all at once it is quite possible the writer will
-	// never succeed.
-	for( asUINT n = 0; n < maxReaders; n++ )
-		WaitForSingleObjectEx(readLocks, INFINITE, FALSE);
-
-	// Allow another writer to lock. It will only be able to
-	// lock the readers when this writer releases them anyway.
-	LeaveCriticalSection(&writeLock);
+	AcquireSRWLockExclusive(&lock);
 #endif
 }
 
@@ -462,8 +437,7 @@ void asCThreadReadWriteLock::ReleaseExclusive()
 #if defined AS_POSIX_THREADS
 	pthread_rwlock_unlock(&lock);
 #elif defined AS_WINDOWS_THREADS
-	// Release all readers at once
-	ReleaseSemaphore(readLocks, maxReaders, 0);
+	ReleaseSRWLockExclusive(&lock);
 #endif
 }
 
@@ -472,8 +446,7 @@ void asCThreadReadWriteLock::AcquireShared()
 #if defined AS_POSIX_THREADS
 	pthread_rwlock_rdlock(&lock);
 #elif defined AS_WINDOWS_THREADS
-	// Lock a reader slot
-	WaitForSingleObjectEx(readLocks, INFINITE, FALSE);
+	AcquireSRWLockShared(&lock);
 #endif
 }
 
@@ -482,8 +455,7 @@ void asCThreadReadWriteLock::ReleaseShared()
 #if defined AS_POSIX_THREADS
 	pthread_rwlock_unlock(&lock);
 #elif defined AS_WINDOWS_THREADS
-	// Release the reader slot
-	ReleaseSemaphore(readLocks, 1, 0);
+	ReleaseSRWLockShared(&lock);
 #endif
 }
 

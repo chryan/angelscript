@@ -156,28 +156,11 @@ public:
 	void ReleaseShared();
 
 protected:
-	// The Slim Read Write Lock object, SRWLOCK, is more efficient
-	// but it is only available from Windows Vista so we cannot use it and
-	// maintain compatibility with olders versions of Windows.
-
-	// Critical sections and semaphores are available on Windows XP and onwards.
-	// Windows XP is oldest version we support with multithreading.
-	
-	// The implementation is based on the following article, that shows
-	// how to implement a fair read/write lock that doesn't risk starving
-	// the writers:
-
-	// http://doc.qt.nokia.com/qq/qq11-mutex.html
-
-	// TODO: Allow use of SRWLOCK through configuration in as_config.h
-
-	CRITICAL_SECTION    writeLock;
-	HANDLE              readLocks;
+	// A slim reader/writer lock (Windows Vista and later). Acquiring it
+	// uncontended stays in user mode, like pthread_rwlock on POSIX; the
+	// semaphore it replaces made every shared acquire a kernel call.
+	SRWLOCK             lock;
 };
-
-// This constant really should be a member of asCThreadReadWriteLock,
-// but it gives a compiler error on MSVC6 so I'm leaving it outside
-static const asUINT maxReaders = 10;
 
 #endif
 
