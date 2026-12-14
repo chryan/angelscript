@@ -1514,6 +1514,8 @@ int asCBuilder::ParseFunctionDeclaration(asCObjectType *objType, const char *dec
 			func->SetExplicit(true);
 		else if( source.TokenEquals(n->tokenPos, n->tokenLength, PROPERTY_TOKEN))
 			func->SetProperty(true);
+		else if( source.TokenEquals(n->tokenPos, n->tokenLength, DELETE_TOKEN))
+			func->traits.SetTrait(asTRAIT_DELETED, true);
 		else
 			return asINVALID_DECLARATION;
 

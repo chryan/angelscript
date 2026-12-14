@@ -504,6 +504,12 @@ int asCScriptEngine::SetEngineProperty(asEEngineProp property, asPWORD value)
 		ep.allowReferenceVariables = value ? true : false;
 		break;
 
+	case asEP_STRICT_NUMERIC_OVERLOADS:
+		if (value > 1)
+			return asINVALID_ARG;
+		ep.strictNumericOverloads = value ? true : false;
+		break;
+
 	default:
 		return asINVALID_ARG;
 	}
@@ -639,6 +645,9 @@ asPWORD asCScriptEngine::GetEngineProperty(asEEngineProp property) const
 	case asEP_ALLOW_REFERENCE_VARIABLES:
 		return ep.allowReferenceVariables;
 
+	case asEP_STRICT_NUMERIC_OVERLOADS:
+		return ep.strictNumericOverloads;
+
 	default:
 		return 0;
 	}
@@ -718,6 +727,7 @@ asCScriptEngine::asCScriptEngine()
 		ep.boolConversionMode            = 0;         // 0 = only do use opImplConv for registered value type, 1 = use also opConv in contextual conversion even for reference types
 		ep.foreachSupport                = true;
 		ep.allowReferenceVariables       = false;
+		ep.strictNumericOverloads        = false;
 	}
 
 	gc.engine = this;

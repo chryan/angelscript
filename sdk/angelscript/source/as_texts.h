@@ -238,6 +238,8 @@
 #define TXT_NOT_LVALUE                             "Expression is not an l-value"
 #define TXT_s_NOT_MEMBER_OF_s                      "'%s' is not a member of '%s'"
 #define TXT_NOT_VALID_REFERENCE                    "Not a valid reference"
+#define TXT_DELETED_FUNCTION_s                     "'%s' is deleted"
+#define TXT_NUMERIC_CONVERSION_PICKS_s             "Calling '%s' would convert an argument to another number type to choose among its overloads; pass the exact type (asEP_STRICT_NUMERIC_OVERLOADS)"
 #define TXT_REF_VAR_NOT_ENABLED                    "Reference variables are not enabled (asEP_ALLOW_REFERENCE_VARIABLES)"
 #define TXT_REF_VAR_ONLY_LOCAL                     "Only local variables can be declared as references"
 #define TXT_REF_VAR_s_MUST_BE_INITIALIZED          "Reference variable '%s' must be initialized with '='"

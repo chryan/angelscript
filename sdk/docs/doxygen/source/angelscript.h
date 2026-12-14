@@ -301,6 +301,8 @@ enum asEEngineProp
 	asEP_FOREACH_SUPPORT                    = 40,
 	//! Allow local variables and foreach items to be declared as references, e.g. int &r = x;. Default: false
 	asEP_ALLOW_REFERENCE_VARIABLES          = 41,
+	//! Reject a call whose overload would be chosen by converting an argument to another number type, as C++ rejects such calls as ambiguous. Default: false
+	asEP_STRICT_NUMERIC_OVERLOADS           = 42,
 
 	asEP_LAST_PROPERTY
 };

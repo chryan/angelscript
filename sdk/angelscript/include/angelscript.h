@@ -192,6 +192,7 @@ enum asEEngineProp
 	asEP_BOOL_CONVERSION_MODE               = 39,
 	asEP_FOREACH_SUPPORT                    = 40,
 	asEP_ALLOW_REFERENCE_VARIABLES          = 41,
+	asEP_STRICT_NUMERIC_OVERLOADS           = 42,
 
 	asEP_LAST_PROPERTY
 };

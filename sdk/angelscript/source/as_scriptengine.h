@@ -530,6 +530,7 @@ public:
 		asUINT boolConversionMode;
 		bool   foreachSupport;
 		bool   allowReferenceVariables;
+		bool   strictNumericOverloads;
 	} ep;
 
 	// Callbacks

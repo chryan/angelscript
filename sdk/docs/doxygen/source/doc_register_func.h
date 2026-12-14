@@ -166,4 +166,17 @@ you don't have to manually write all the proxy functions.
 
 
 
+\section doc_register_func_5 Deleted functions
+
+A declaration can end with <code>delete</code>, as in C++'s <code>= delete</code>. The function takes part in overload 
+resolution like any other, and a call that resolves to it is a compile error, <i>"'double sin(double)' is deleted"</i>. 
+Registering <code>float sin(float)</code> together with <code>double sin(double) delete</code> stops scripts from passing 
+a <code>double</code> to a function that would otherwise truncate it to <code>float</code>. The registration still needs 
+a function pointer, which is never called.
+
+\code
+engine->RegisterGlobalFunction("float sin(float)", asFUNCTION(sinf), asCALL_CDECL);
+engine->RegisterGlobalFunction("double sin(double) delete", asFUNCTION(sinf), asCALL_CDECL);
+\endcode
+
 */

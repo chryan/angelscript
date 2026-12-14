@@ -2716,6 +2716,71 @@ int asCCompiler::CompileDefaultAndNamedArgs(asCScriptNode *node, asCArray<asCExp
 	return anyErrors ? -1 : 0;
 }
 
+static bool IsNumberType(const asCDataType &dt)
+{
+	if( !dt.IsPrimitive() || dt.IsEnumType() )
+		return false;
+	switch( dt.GetTokenType() )
+	{
+	case ttInt8: case ttInt16: case ttInt: case ttInt64:
+	case ttUInt8: case ttUInt16: case ttUInt: case ttUInt64:
+	case ttFloat: case ttDouble:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool IsNumberPromotion(eTokenType from, eTokenType to)
+{
+	if( to == ttInt )
+		return from == ttInt8 || from == ttInt16 || from == ttUInt8 || from == ttUInt16;
+	return false;
+}
+
+static const asCDataType *ParameterAt(asCScriptFunction *desc, asUINT param)
+{
+	asUINT count = desc->parameterTypes.GetLength();
+	if( param >= count )
+	{
+		if( !desc->IsVariadic() || count == 0 )
+			return 0;
+		param = count - 1;
+	}
+	return &desc->parameterTypes[param];
+}
+
+static int ParameterIndexByName(asCScriptFunction *desc, const asCString &name)
+{
+	for( asUINT n = 0; n < desc->parameterNames.GetLength(); n++ )
+		if( desc->parameterNames[n] == name )
+			return int(n);
+	return -1;
+}
+
+// With asEP_STRICT_NUMERIC_OVERLOADS, a call whose chosen overload needs an argument converted to another
+// number type, where another viable overload takes a different number type at that position, is rejected,
+// as C++ rejects such calls as ambiguous: the conversion, not the types, would decide the overload
+static bool ConversionPicksOverload(asCScriptFunction *best, asCArray<asCScriptFunction*> &others, const asCDataType &argType, int bestParam, const asCArray<int> &otherParams)
+{
+	const asCDataType *param = ParameterAt(best, asUINT(bestParam));
+	if( param == 0 || !IsNumberType(argType) || !IsNumberType(*param) )
+		return false;
+	eTokenType from = argType.GetTokenType();
+	eTokenType to = param->GetTokenType();
+	if( from == to || IsNumberPromotion(from, to) )
+		return false;
+	for( asUINT n = 0; n < others.GetLength(); n++ )
+	{
+		if( otherParams[n] < 0 )
+			continue;
+		const asCDataType *other = ParameterAt(others[n], asUINT(otherParams[n]));
+		if( other && IsNumberType(*other) && other->GetTokenType() != to )
+			return true;
+	}
+	return false;
+}
+
 asUINT asCCompiler::MatchFunctions(asCArray<int> &funcs, asCArray<asCExprContext*> &args, asCScriptNode *node, const char *name, asCArray<asSNamedArgument> *namedArgs, asCObjectType *objectType, bool isConstMethod, bool silent, bool allowObjectConstruct, const asCString &scope)
 {
 	asCArray<int> origFuncs = funcs; // Keep the original list for error message
@@ -2951,6 +3016,47 @@ asUINT asCCompiler::MatchFunctions(asCArray<int> &funcs, asCArray<asCExprContext
 
 		// Cost returned is equivalent to the best cost discovered
 		cost = bestCost;
+
+		if( engine->ep.strictNumericOverloads && funcs.GetLength() == 1 && matchingFuncs.GetLength() > 1 )
+		{
+			asCScriptFunction *best = builder->GetFunctionDescription(funcs[0]);
+			asCArray<asCScriptFunction*> others;
+			for( n = 0; n < matchingFuncs.GetLength(); n++ )
+				if( matchingFuncs[n].funcId != funcs[0] )
+					others.PushLast(builder->GetFunctionDescription(matchingFuncs[n].funcId));
+			bool picks = false;
+			asCArray<int> otherParams;
+			otherParams.SetLength(others.GetLength());
+			for( n = 0; n < args.GetLength() && !picks; n++ )
+			{
+				for( asUINT o = 0; o < others.GetLength(); o++ )
+					otherParams[o] = int(n);
+				picks = ConversionPicksOverload(best, others, args[n]->type.dataType, int(n), otherParams);
+			}
+			if( namedArgs )
+			{
+				for( n = 0; n < namedArgs->GetLength() && !picks; n++ )
+				{
+					const asSNamedArgument &named = (*namedArgs)[n];
+					for( asUINT o = 0; o < others.GetLength(); o++ )
+						otherParams[o] = ParameterIndexByName(others[o], named.name);
+					int bestParam = ParameterIndexByName(best, named.name);
+					if( bestParam >= 0 )
+						picks = ConversionPicksOverload(best, others, named.ctx->type.dataType, bestParam, otherParams);
+				}
+			}
+			if( picks )
+			{
+				if( !silent )
+				{
+					asCString str;
+					str.Format(TXT_NUMERIC_CONVERSION_PICKS_s, best->GetDeclaration(true, false, false));
+					Error(str, node);
+				}
+				funcs.SetLength(0);
+				return asUINT(-1);
+			}
+		}
 	}
 
 	if( !isConstMethod )
@@ -3078,6 +3184,17 @@ asUINT asCCompiler::MatchFunctions(asCArray<int> &funcs, asCArray<asCExprContext
 
 			PrintMatchingFuncs(funcs, node, objectType, &failedMatches);
 		}
+	}
+
+	if( funcs.GetLength() == 1 && builder->GetFunctionDescription(funcs[0])->traits.GetTrait(asTRAIT_DELETED) )
+	{
+		if( !silent )
+		{
+			asCString str;
+			str.Format(TXT_DELETED_FUNCTION_s, builder->GetFunctionDescription(funcs[0])->GetDeclaration(true, false, false));
+			Error(str, node);
+		}
+		funcs.SetLength(0);
 	}
 
 	return cost;

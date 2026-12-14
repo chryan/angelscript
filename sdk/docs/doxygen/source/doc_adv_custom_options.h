@@ -184,6 +184,17 @@ value for as long as it is in scope. As with \ref asEP_ALLOW_UNSAFE_REFERENCES, 
 the referred value stays alive, so the application must make sure the values scripts refer to outlive the references. 
 See \ref doc_script_statement_refvar.
 
+\ref asEP_STRICT_NUMERIC_OVERLOADS
+
+By turning on this option the compiler rejects a call where the chosen overload needs an argument converted to another 
+number type while another viable overload takes a different number type at that position, as a C++ compiler rejects 
+such calls as ambiguous. With <code>min(int, int)</code>, <code>min(uint, uint)</code> and <code>min(float, float)</code> 
+registered, <code>min(aUint, anInt)</code> and <code>min(aFloat, 4)</code> are errors, while <code>min(aUint, bUint)</code> 
+isn't. Promotions of 8- and 16-bit integers to <code>int</code> are allowed, and a conversion that every viable overload 
+needs, such as a <code>double</code> passed where each overload takes a <code>float</code>, doesn't count. Together with 
+\ref doc_register_func_5 "deleted functions" this lets an application keep its script interface as strict as its C++ 
+interface.
+
 \ref asEP_MEMBER_INIT_MODE
 
 When this property to 0, the class members with an initialization expression in the declaration will always be initialized 
