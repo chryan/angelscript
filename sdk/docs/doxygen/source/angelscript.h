@@ -303,6 +303,8 @@ enum asEEngineProp
 	asEP_ALLOW_REFERENCE_VARIABLES          = 41,
 	//! Reject a call whose overload would be chosen by converting an argument to another number type, as C++ rejects such calls as ambiguous. Default: false
 	asEP_STRICT_NUMERIC_OVERLOADS           = 42,
+	//! Do number arithmetic, comparisons and conversions by the rules of C++, and raise an exception where C++ leaves the result undefined. Default: false
+	asEP_CPP_ARITHMETIC                     = 43,
 
 	asEP_LAST_PROPERTY
 };
@@ -5156,7 +5158,58 @@ enum asEBCInstr
 	//! \brief Call registered function with single 32bit integer argument. Suspend further execution if requested.
 	asBC_Thiscall1		= 200,
 
-	asBC_MAXBYTECODE	= 201,
+	//! \brief As asBC_ADDi, but raises an exception if the result does not fit in the type
+	asBC_ADDis		= 201,
+	//! \brief As asBC_SUBi, but raises an exception if the result does not fit in the type
+	asBC_SUBis		= 202,
+	//! \brief As asBC_MULi, but raises an exception if the result does not fit in the type
+	asBC_MULis		= 203,
+	//! \brief As asBC_ADDi64, but raises an exception if the result does not fit in the type
+	asBC_ADDi64s	= 204,
+	//! \brief As asBC_SUBi64, but raises an exception if the result does not fit in the type
+	asBC_SUBi64s	= 205,
+	//! \brief As asBC_MULi64, but raises an exception if the result does not fit in the type
+	asBC_MULi64s	= 206,
+	//! \brief As asBC_ADDIi, but raises an exception if the result does not fit in the type
+	asBC_ADDIis		= 207,
+	//! \brief As asBC_SUBIi, but raises an exception if the result does not fit in the type
+	asBC_SUBIis		= 208,
+	//! \brief As asBC_MULIi, but raises an exception if the result does not fit in the type
+	asBC_MULIis		= 209,
+	//! \brief As asBC_NEGi, but raises an exception if the result does not fit in the type
+	asBC_NEGis		= 210,
+	//! \brief As asBC_NEGi64, but raises an exception if the result does not fit in the type
+	asBC_NEGi64s	= 211,
+	//! \brief As asBC_INCi, but raises an exception if the result does not fit in the type
+	asBC_INCis		= 212,
+	//! \brief As asBC_DECi, but raises an exception if the result does not fit in the type
+	asBC_DECis		= 213,
+	//! \brief As asBC_INCi64, but raises an exception if the result does not fit in the type
+	asBC_INCi64s	= 214,
+	//! \brief As asBC_DECi64, but raises an exception if the result does not fit in the type
+	asBC_DECi64s	= 215,
+	//! \brief As asBC_IncVi, but raises an exception if the result does not fit in the type
+	asBC_IncVis		= 216,
+	//! \brief As asBC_DecVi, but raises an exception if the result does not fit in the type
+	asBC_DecVis		= 217,
+	//! \brief As asBC_BSLL, but raises an exception if the shift count is out of range
+	asBC_BSLLs		= 218,
+	//! \brief As asBC_BSRL, but raises an exception if the shift count is out of range
+	asBC_BSRLs		= 219,
+	//! \brief As asBC_BSRA, but raises an exception if the shift count is out of range
+	asBC_BSRAs		= 220,
+	//! \brief As asBC_BSLL64, but raises an exception if the shift count is out of range
+	asBC_BSLL64s	= 221,
+	//! \brief As asBC_BSRL64, but raises an exception if the shift count is out of range
+	asBC_BSRL64s	= 222,
+	//! \brief As asBC_BSRA64, but raises an exception if the shift count is out of range
+	asBC_BSRA64s	= 223,
+	//! \brief Raises an exception if the float value in the variable does not fit in the integer type given by the argument
+	asBC_CHKf			= 224,
+	//! \brief Raises an exception if the double value in the variable does not fit in the integer type given by the argument
+	asBC_CHKd			= 225,
+
+	asBC_MAXBYTECODE	= 226,
 
 	// Temporary tokens. Can't be output to the final program
 	asBC_TryBlock		= 250,

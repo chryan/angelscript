@@ -69,6 +69,7 @@ add_executable(
         ../../source/test_foreach.cpp
         ../../source/test_refvar.cpp
         ../../source/test_strictoverloads.cpp
+        ../../source/test_cpparithmetic.cpp
         ../../source/test_funcoverload.cpp
         ../../source/test_functionptr.cpp
         ../../source/test_garbagecollect.cpp

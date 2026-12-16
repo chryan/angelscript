@@ -186,6 +186,23 @@ See \ref doc_script_statement_refvar.
 
 \ref asEP_STRICT_NUMERIC_OVERLOADS
 
+\ref asEP_CPP_ARITHMETIC
+
+By turning on this option scripts do number arithmetic, comparisons and conversions as C++ does, so an expression gives the 
+same result in both languages:
+
+ - Operands are converted by the usual arithmetic conversions of C++. 8- and 16-bit integers are promoted to <code>int</code>, 
+   an unsigned type wins over a signed type of the same size, and being a constant makes no difference. This includes the two 
+   results of the conditional expression
+ - A hexadecimal, octal or binary literal is an <code>int</code> when it fits in one
+ - Shifting a signed value right with <code>&gt;&gt;</code> keeps the sign
+ - Dividing a float or double by zero gives infinity or NaN, and a comparison with NaN is false, except <code>!=</code>
+ - Signed overflow, a shift count that is negative or not less than the number of bits, and converting a float or double to 
+   an integer type it doesn't fit in raise an exception that tells the values, e.g. <code>2147483647 + 1 doesn't fit in int</code>. 
+   When the operands are constants it is a compiler error
+
+The operator <code>**</code> doesn't exist in C++ and isn't affected.
+
 By turning on this option the compiler rejects a call where the chosen overload needs an argument converted to another 
 number type while another viable overload takes a different number type at that position, as a C++ compiler rejects 
 such calls as ambiguous. With <code>min(int, int)</code>, <code>min(uint, uint)</code> and <code>min(float, float)</code> 

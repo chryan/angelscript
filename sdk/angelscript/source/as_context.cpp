@@ -47,6 +47,7 @@
 #include "as_debug.h" // mkdir()
 #include "as_bytecode.h"
 #include "as_scriptobject.h"
+#include "as_checkedmath.h"
 
 #ifdef _MSC_VER
 #pragma warning(disable:4702) // unreachable code
@@ -2240,6 +2241,16 @@ void asCContext::CallInterfaceMethod(asCScriptFunction *func)
 #define BEGIN() switch( *(const asBYTE*)l_bc )
 #endif
 
+// Raises an exception with the given text, after moving the local registers back to the context
+#define ARITHMETIC_ERROR(text) \
+	{ \
+		m_regs.programPointer    = l_bc; \
+		m_regs.stackPointer      = l_sp; \
+		m_regs.stackFramePointer = l_fp; \
+		SetInternalException((text).AddressOf()); \
+		return; \
+	}
+
 void asCContext::ExecuteNext()
 {
 #if defined(_MSC_VER) && defined(__clang__)
@@ -2301,13 +2312,13 @@ static const void *const dispatch_table[256] = {
 &&INSTRUCTION(asBC_POWd),		&&INSTRUCTION(asBC_POWdi),		&&INSTRUCTION(asBC_POWi64),		&&INSTRUCTION(asBC_POWu64),
 &&INSTRUCTION(asBC_Thiscall1),
 
-								&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
-&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
-&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
-&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
-&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
-&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
-&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
+								&&INSTRUCTION(asBC_ADDis),			&&INSTRUCTION(asBC_SUBis),			&&INSTRUCTION(asBC_MULis),
+&&INSTRUCTION(asBC_ADDi64s),			&&INSTRUCTION(asBC_SUBi64s),			&&INSTRUCTION(asBC_MULi64s),			&&INSTRUCTION(asBC_ADDIis),
+&&INSTRUCTION(asBC_SUBIis),			&&INSTRUCTION(asBC_MULIis),			&&INSTRUCTION(asBC_NEGis),			&&INSTRUCTION(asBC_NEGi64s),
+&&INSTRUCTION(asBC_INCis),			&&INSTRUCTION(asBC_DECis),			&&INSTRUCTION(asBC_INCi64s),			&&INSTRUCTION(asBC_DECi64s),
+&&INSTRUCTION(asBC_IncVis),			&&INSTRUCTION(asBC_DecVis),			&&INSTRUCTION(asBC_BSLLs),			&&INSTRUCTION(asBC_BSRLs),
+&&INSTRUCTION(asBC_BSRAs),			&&INSTRUCTION(asBC_BSLL64s),			&&INSTRUCTION(asBC_BSRL64s),			&&INSTRUCTION(asBC_BSRA64s),
+&&INSTRUCTION(asBC_CHKf),			&&INSTRUCTION(asBC_CHKd),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
 &&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
 &&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
 &&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),			&&INSTRUCTION(FAULT),
@@ -3690,7 +3701,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(int*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			else if( divider == -1 )
@@ -3705,7 +3716,7 @@ static const void *const dispatch_table[256] = {
 					m_regs.stackFramePointer = l_fp;
 
 					// Raise exception
-					SetInternalException(TXT_DIVIDE_OVERFLOW);
+					SetInternalException(m_engine->ep.cppArithmetic ? asDivideOverflowText(*(int*)(l_fp - asBC_SWORDARG1(l_bc)), sizeof(int)).AddressOf() : TXT_DIVIDE_OVERFLOW);
 					return;
 				}
 			}
@@ -3725,7 +3736,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(int*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			else if( divider == -1 )
@@ -3740,7 +3751,7 @@ static const void *const dispatch_table[256] = {
 					m_regs.stackFramePointer = l_fp;
 
 					// Raise exception
-					SetInternalException(TXT_DIVIDE_OVERFLOW);
+					SetInternalException(m_engine->ep.cppArithmetic ? asDivideOverflowText(*(int*)(l_fp - asBC_SWORDARG1(l_bc)), sizeof(int)).AddressOf() : TXT_DIVIDE_OVERFLOW);
 					return;
 				}
 			}
@@ -3767,7 +3778,7 @@ static const void *const dispatch_table[256] = {
 	INSTRUCTION(asBC_DIVf):
 		{
 			float divider = *(float*)(l_fp - asBC_SWORDARG2(l_bc));
-			if( divider == 0 )
+			if( divider == 0 && !m_engine->ep.cppArithmetic )
 			{
 				// Need to move the values back to the context
 				m_regs.programPointer    = l_bc;
@@ -3820,7 +3831,7 @@ static const void *const dispatch_table[256] = {
 	INSTRUCTION(asBC_DIVd):
 		{
 			double divider = *(double*)(l_fp - asBC_SWORDARG2(l_bc));
-			if( divider == 0 )
+			if( divider == 0 && !m_engine->ep.cppArithmetic )
 			{
 				// Need to move the values back to the context
 				m_regs.programPointer    = l_bc;
@@ -4185,7 +4196,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(asINT64*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			else if( divider == -1 )
@@ -4200,7 +4211,7 @@ static const void *const dispatch_table[256] = {
 					m_regs.stackFramePointer = l_fp;
 
 					// Raise exception
-					SetInternalException(TXT_DIVIDE_OVERFLOW);
+					SetInternalException(m_engine->ep.cppArithmetic ? asDivideOverflowText(*(asINT64*)(l_fp - asBC_SWORDARG1(l_bc)), sizeof(asINT64)).AddressOf() : TXT_DIVIDE_OVERFLOW);
 					return;
 				}
 			}
@@ -4221,7 +4232,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(asINT64*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			else if( divider == -1 )
@@ -4236,7 +4247,7 @@ static const void *const dispatch_table[256] = {
 					m_regs.stackFramePointer = l_fp;
 
 					// Raise exception
-					SetInternalException(TXT_DIVIDE_OVERFLOW);
+					SetInternalException(m_engine->ep.cppArithmetic ? asDivideOverflowText(*(asINT64*)(l_fp - asBC_SWORDARG1(l_bc)), sizeof(asINT64)).AddressOf() : TXT_DIVIDE_OVERFLOW);
 					return;
 				}
 			}
@@ -4512,7 +4523,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(asUINT*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			*(asUINT*)(l_fp - asBC_SWORDARG0(l_bc)) = *(asUINT*)(l_fp - asBC_SWORDARG1(l_bc)) / divider;
@@ -4531,7 +4542,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(asUINT*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			*(asUINT*)(l_fp - asBC_SWORDARG0(l_bc)) = *(asUINT*)(l_fp - asBC_SWORDARG1(l_bc)) % divider;
@@ -4550,7 +4561,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(asQWORD*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			*(asQWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = *(asQWORD*)(l_fp - asBC_SWORDARG1(l_bc)) / divider;
@@ -4569,7 +4580,7 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackFramePointer = l_fp;
 
 				// Raise exception
-				SetInternalException(TXT_DIVIDE_BY_ZERO);
+				SetInternalException(m_engine->ep.cppArithmetic ? asDivideByZeroText(*(asQWORD*)(l_fp - asBC_SWORDARG1(l_bc))).AddressOf() : TXT_DIVIDE_BY_ZERO);
 				return;
 			}
 			*(asQWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = *(asQWORD*)(l_fp - asBC_SWORDARG1(l_bc)) % divider;
@@ -4948,6 +4959,282 @@ static const void *const dispatch_table[256] = {
 				}
 			}
 		}
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_ADDis):
+		{
+			int a = *(int*)(l_fp - asBC_SWORDARG1(l_bc));
+			int b = *(int*)(l_fp - asBC_SWORDARG2(l_bc));
+			int result;
+			if( !asCheckedAdd(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '+', b, sizeof(int)));
+			*(int*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_ADDi64s):
+		{
+			asINT64 a = *(asINT64*)(l_fp - asBC_SWORDARG1(l_bc));
+			asINT64 b = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			asINT64 result;
+			if( !asCheckedAdd(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '+', b, sizeof(asINT64)));
+			*(asINT64*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_ADDIis):
+		{
+			int a = *(int*)(l_fp - asBC_SWORDARG1(l_bc));
+			int b = asBC_INTARG(l_bc+1);
+			int result;
+			if( !asCheckedAdd(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '+', b, sizeof(int)));
+			*(int*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 3;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_SUBis):
+		{
+			int a = *(int*)(l_fp - asBC_SWORDARG1(l_bc));
+			int b = *(int*)(l_fp - asBC_SWORDARG2(l_bc));
+			int result;
+			if( !asCheckedSub(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '-', b, sizeof(int)));
+			*(int*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_SUBi64s):
+		{
+			asINT64 a = *(asINT64*)(l_fp - asBC_SWORDARG1(l_bc));
+			asINT64 b = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			asINT64 result;
+			if( !asCheckedSub(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '-', b, sizeof(asINT64)));
+			*(asINT64*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_SUBIis):
+		{
+			int a = *(int*)(l_fp - asBC_SWORDARG1(l_bc));
+			int b = asBC_INTARG(l_bc+1);
+			int result;
+			if( !asCheckedSub(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '-', b, sizeof(int)));
+			*(int*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 3;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_MULis):
+		{
+			int a = *(int*)(l_fp - asBC_SWORDARG1(l_bc));
+			int b = *(int*)(l_fp - asBC_SWORDARG2(l_bc));
+			int result;
+			if( !asCheckedMul(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '*', b, sizeof(int)));
+			*(int*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_MULi64s):
+		{
+			asINT64 a = *(asINT64*)(l_fp - asBC_SWORDARG1(l_bc));
+			asINT64 b = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			asINT64 result;
+			if( !asCheckedMul(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '*', b, sizeof(asINT64)));
+			*(asINT64*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_MULIis):
+		{
+			int a = *(int*)(l_fp - asBC_SWORDARG1(l_bc));
+			int b = asBC_INTARG(l_bc+1);
+			int result;
+			if( !asCheckedMul(a, b, result) )
+				ARITHMETIC_ERROR(asOverflowText(a, '*', b, sizeof(int)));
+			*(int*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc += 3;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_NEGis):
+		{
+			int value = *(int*)(l_fp - asBC_SWORDARG0(l_bc));
+			int result;
+			if( !asCheckedSub(int(0), value, result) )
+				ARITHMETIC_ERROR(asNegateOverflowText(value, sizeof(int)));
+			*(int*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_NEGi64s):
+		{
+			asINT64 value = *(asINT64*)(l_fp - asBC_SWORDARG0(l_bc));
+			asINT64 result;
+			if( !asCheckedSub(asINT64(0), value, result) )
+				ARITHMETIC_ERROR(asNegateOverflowText(value, sizeof(asINT64)));
+			*(asINT64*)(l_fp - asBC_SWORDARG0(l_bc)) = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_INCis):
+		{
+			int &value = **(int**)&m_regs.valueRegister;
+			int result;
+			if( !asCheckedAdd(value, int(1), result) )
+				ARITHMETIC_ERROR(asOverflowText(value, '+', 1, sizeof(int)));
+			value = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_DECis):
+		{
+			int &value = **(int**)&m_regs.valueRegister;
+			int result;
+			if( !asCheckedSub(value, int(1), result) )
+				ARITHMETIC_ERROR(asOverflowText(value, '-', 1, sizeof(int)));
+			value = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_INCi64s):
+		{
+			asINT64 &value = **(asINT64**)&m_regs.valueRegister;
+			asINT64 result;
+			if( !asCheckedAdd(value, asINT64(1), result) )
+				ARITHMETIC_ERROR(asOverflowText(value, '+', 1, sizeof(asINT64)));
+			value = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_DECi64s):
+		{
+			asINT64 &value = **(asINT64**)&m_regs.valueRegister;
+			asINT64 result;
+			if( !asCheckedSub(value, asINT64(1), result) )
+				ARITHMETIC_ERROR(asOverflowText(value, '-', 1, sizeof(asINT64)));
+			value = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_IncVis):
+		{
+			int &value = *(int*)(l_fp - asBC_SWORDARG0(l_bc));
+			int result;
+			if( !asCheckedAdd(value, int(1), result) )
+				ARITHMETIC_ERROR(asOverflowText(value, '+', 1, sizeof(int)));
+			value = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_DecVis):
+		{
+			int &value = *(int*)(l_fp - asBC_SWORDARG0(l_bc));
+			int result;
+			if( !asCheckedSub(value, int(1), result) )
+				ARITHMETIC_ERROR(asOverflowText(value, '-', 1, sizeof(int)));
+			value = result;
+		}
+		l_bc++;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_BSLLs):
+		{
+			asINT64 count = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			if( count < 0 || count >= 32 )
+				ARITHMETIC_ERROR(asShiftText(count, 32));
+			*(asDWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = asDWORD(*(asDWORD*)(l_fp - asBC_SWORDARG1(l_bc)) << int(count));
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_BSRLs):
+		{
+			asINT64 count = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			if( count < 0 || count >= 32 )
+				ARITHMETIC_ERROR(asShiftText(count, 32));
+			*(asDWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = asDWORD(*(asDWORD*)(l_fp - asBC_SWORDARG1(l_bc)) >> int(count));
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_BSRAs):
+		{
+			asINT64 count = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			if( count < 0 || count >= 32 )
+				ARITHMETIC_ERROR(asShiftText(count, 32));
+			*(asDWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = asDWORD(*(int*)(l_fp - asBC_SWORDARG1(l_bc)) >> int(count));
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_BSLL64s):
+		{
+			asINT64 count = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			if( count < 0 || count >= 64 )
+				ARITHMETIC_ERROR(asShiftText(count, 64));
+			*(asQWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = asQWORD(*(asQWORD*)(l_fp - asBC_SWORDARG1(l_bc)) << int(count));
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_BSRL64s):
+		{
+			asINT64 count = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			if( count < 0 || count >= 64 )
+				ARITHMETIC_ERROR(asShiftText(count, 64));
+			*(asQWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = asQWORD(*(asQWORD*)(l_fp - asBC_SWORDARG1(l_bc)) >> int(count));
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_BSRA64s):
+		{
+			asINT64 count = *(asINT64*)(l_fp - asBC_SWORDARG2(l_bc));
+			if( count < 0 || count >= 64 )
+				ARITHMETIC_ERROR(asShiftText(count, 64));
+			*(asQWORD*)(l_fp - asBC_SWORDARG0(l_bc)) = asQWORD(*(asINT64*)(l_fp - asBC_SWORDARG1(l_bc)) >> int(count));
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_CHKf):
+		{
+			float value = *(float*)(l_fp - asBC_SWORDARG0(l_bc));
+			eTokenType type = eTokenType(asBC_DWORDARG(l_bc));
+			if( !asFloatFitsInteger(value, type) )
+				ARITHMETIC_ERROR(asFloatRangeText(value, type));
+		}
+		l_bc += 2;
+		NEXT_INSTRUCTION();
+
+	INSTRUCTION(asBC_CHKd):
+		{
+			double value = *(double*)(l_fp - asBC_SWORDARG0(l_bc));
+			eTokenType type = eTokenType(asBC_DWORDARG(l_bc));
+			if( !asFloatFitsInteger(value, type) )
+				ARITHMETIC_ERROR(asFloatRangeText(value, type));
+		}
+		l_bc += 2;
 		NEXT_INSTRUCTION();
 
 	// Don't let the optimizer optimize for size,

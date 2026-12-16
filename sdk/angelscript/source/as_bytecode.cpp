@@ -464,6 +464,9 @@ bool asCByteCode::RemoveUnusedValue(asCByteInstruction *curr, asCByteInstruction
 
 		// The value is immediately used and then never again
 		if(	(curr->next->op == asBC_ADDi ||
+			 curr->next->op == asBC_ADDis ||
+			 curr->next->op == asBC_SUBis ||
+			 curr->next->op == asBC_MULis ||
 			 curr->next->op == asBC_SUBi ||
 			 curr->next->op == asBC_MULi ||
 			 curr->next->op == asBC_ADDf ||
@@ -476,6 +479,9 @@ bool asCByteCode::RemoveUnusedValue(asCByteInstruction *curr, asCByteInstruction
 		{
 			if(      curr->next->op == asBC_ADDi ) curr->next->op = asBC_ADDIi;
 			else if( curr->next->op == asBC_SUBi ) curr->next->op = asBC_SUBIi;
+			else if( curr->next->op == asBC_ADDis ) curr->next->op = asBC_ADDIis;
+			else if( curr->next->op == asBC_SUBis ) curr->next->op = asBC_SUBIis;
+			else if( curr->next->op == asBC_MULis ) curr->next->op = asBC_MULIis;
 			else if( curr->next->op == asBC_MULi ) curr->next->op = asBC_MULIi;
 			else if( curr->next->op == asBC_ADDf ) curr->next->op = asBC_ADDIf;
 			else if( curr->next->op == asBC_SUBf ) curr->next->op = asBC_SUBIf;
@@ -487,6 +493,8 @@ bool asCByteCode::RemoveUnusedValue(asCByteInstruction *curr, asCByteInstruction
 		}
 
 		if(	(curr->next->op == asBC_ADDi ||
+			 curr->next->op == asBC_ADDis ||
+			 curr->next->op == asBC_MULis ||
 			 curr->next->op == asBC_MULi ||
 			 curr->next->op == asBC_ADDf ||
 			 curr->next->op == asBC_MULf) &&
@@ -497,6 +505,8 @@ bool asCByteCode::RemoveUnusedValue(asCByteInstruction *curr, asCByteInstruction
 		{
 			if(      curr->next->op == asBC_ADDi ) curr->next->op = asBC_ADDIi;
 			else if( curr->next->op == asBC_MULi ) curr->next->op = asBC_MULIi;
+			else if( curr->next->op == asBC_ADDis ) curr->next->op = asBC_ADDIis;
+			else if( curr->next->op == asBC_MULis ) curr->next->op = asBC_MULIis;
 			else if( curr->next->op == asBC_ADDf ) curr->next->op = asBC_ADDIf;
 			else if( curr->next->op == asBC_MULf ) curr->next->op = asBC_MULIf;
 			curr->next->size = asBCTypeSize[asBCInfo[asBC_ADDIi].type];
@@ -727,6 +737,20 @@ void asCByteCode::OptimizeLocally(const asCArray<int> &tempVariableOffsets)
 			else if( curr->next->op == asBC_DECi && !IsTempRegUsed(curr->next) )
 			{
 				curr->op = asBC_DecVi;
+				DeleteInstruction(curr->next);
+				instr = GoForward(curr);
+			}
+			// LDV x, INCis -> IncVis x
+			else if( curr->next->op == asBC_INCis && !IsTempRegUsed(curr->next) )
+			{
+				curr->op = asBC_IncVis;
+				DeleteInstruction(curr->next);
+				instr = GoForward(curr);
+			}
+			// LDV x, DECis -> DecVis x
+			else if( curr->next->op == asBC_DECis && !IsTempRegUsed(curr->next) )
+			{
+				curr->op = asBC_DecVis;
 				DeleteInstruction(curr->next);
 				instr = GoForward(curr);
 			}
@@ -1383,6 +1407,12 @@ bool asCByteCode::IsTempRegUsed(asCByteInstruction *curr)
 			curr->op == asBC_DECi8    ||
 			curr->op == asBC_DECf     ||
 			curr->op == asBC_DECd     ||
+			curr->op == asBC_INCis    ||
+			curr->op == asBC_DECis    ||
+			curr->op == asBC_INCi64   ||
+			curr->op == asBC_DECi64   ||
+			curr->op == asBC_INCi64s  ||
+			curr->op == asBC_DECi64s  ||
 			curr->op == asBC_WRTV1    ||
 			curr->op == asBC_WRTV2    ||
 			curr->op == asBC_WRTV4    ||

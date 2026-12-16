@@ -510,6 +510,12 @@ int asCScriptEngine::SetEngineProperty(asEEngineProp property, asPWORD value)
 		ep.strictNumericOverloads = value ? true : false;
 		break;
 
+	case asEP_CPP_ARITHMETIC:
+		if (value > 1)
+			return asINVALID_ARG;
+		ep.cppArithmetic = value ? true : false;
+		break;
+
 	default:
 		return asINVALID_ARG;
 	}
@@ -648,6 +654,9 @@ asPWORD asCScriptEngine::GetEngineProperty(asEEngineProp property) const
 	case asEP_STRICT_NUMERIC_OVERLOADS:
 		return ep.strictNumericOverloads;
 
+	case asEP_CPP_ARITHMETIC:
+		return ep.cppArithmetic;
+
 	default:
 		return 0;
 	}
@@ -728,6 +737,7 @@ asCScriptEngine::asCScriptEngine()
 		ep.foreachSupport                = true;
 		ep.allowReferenceVariables       = false;
 		ep.strictNumericOverloads        = false;
+		ep.cppArithmetic                 = false;
 	}
 
 	gc.engine = this;

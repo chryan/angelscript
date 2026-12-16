@@ -55,8 +55,79 @@
 #include "as_parser.h"
 #include "as_debug.h"
 #include "as_context.h"  // as_powi()
+#include "as_checkedmath.h"
 
 BEGIN_AS_NAMESPACE
+
+// The type C++ promotes a number to before using it in an expression
+static eTokenType PromotedNumberType(const asCDataType &dt)
+{
+	if( dt.IsDoubleType() ) return ttDouble;
+	if( dt.IsFloatType() ) return ttFloat;
+	if( dt.GetSizeInMemoryBytes() == 8 ) return dt.IsUnsignedType() ? ttUInt64 : ttInt64;
+	if( dt.GetSizeInMemoryBytes() == 4 && dt.IsUnsignedType() ) return ttUInt;
+	return ttInt;
+}
+
+// The type C++ converts both operands of an expression to, i.e. the usual arithmetic conversions
+static eTokenType CommonNumberType(const asCDataType &left, const asCDataType &right)
+{
+	// Ordered by how the types win over each other
+	const eTokenType order[6] = {ttDouble, ttFloat, ttUInt64, ttInt64, ttUInt, ttInt};
+	eTokenType l = PromotedNumberType(left);
+	eTokenType r = PromotedNumberType(right);
+	for( asUINT n = 0; n < 6; n++ )
+		if( l == order[n] || r == order[n] )
+			return order[n];
+	return ttInt;
+}
+
+static bool IsNumberType(const asCDataType &dt)
+{
+	if( !dt.IsPrimitive() || dt.IsEnumType() )
+		return false;
+	switch( dt.GetTokenType() )
+	{
+	case ttInt8: case ttInt16: case ttInt: case ttInt64:
+	case ttUInt8: case ttUInt16: case ttUInt: case ttUInt64:
+	case ttFloat: case ttDouble:
+		return true;
+	default:
+		return false;
+	}
+}
+
+// The instruction that checks for overflow in place of one that doesn't
+static asEBCInstr CheckedInstruction(asEBCInstr instr)
+{
+	switch( instr )
+	{
+	case asBC_ADDi:   return asBC_ADDis;
+	case asBC_SUBi:   return asBC_SUBis;
+	case asBC_MULi:   return asBC_MULis;
+	case asBC_ADDi64: return asBC_ADDi64s;
+	case asBC_SUBi64: return asBC_SUBi64s;
+	case asBC_MULi64: return asBC_MULi64s;
+	case asBC_NEGi:   return asBC_NEGis;
+	case asBC_NEGi64: return asBC_NEGi64s;
+	case asBC_INCi:   return asBC_INCis;
+	case asBC_DECi:   return asBC_DECis;
+	case asBC_INCi64: return asBC_INCi64s;
+	case asBC_DECi64: return asBC_DECi64s;
+	case asBC_BSLL:   return asBC_BSLLs;
+	case asBC_BSRL:   return asBC_BSRLs;
+	case asBC_BSRA:   return asBC_BSRAs;
+	case asBC_BSLL64: return asBC_BSLL64s;
+	case asBC_BSRL64: return asBC_BSRL64s;
+	case asBC_BSRA64: return asBC_BSRA64s;
+	default:          return instr;
+	}
+}
+
+static eTokenType GetIntegerToken(const asCDataType &dt)
+{
+	return dt.IsEnumType() ? CastToEnumType(dt.GetTypeInfo())->enumType.GetTokenType() : dt.GetTokenType();
+}
 
 //
 // The calling convention rules for script functions:
@@ -2714,21 +2785,6 @@ int asCCompiler::CompileDefaultAndNamedArgs(asCScriptNode *node, asCArray<asCExp
 
 	reservedVariables.SetLength(prevReservedVars);
 	return anyErrors ? -1 : 0;
-}
-
-static bool IsNumberType(const asCDataType &dt)
-{
-	if( !dt.IsPrimitive() || dt.IsEnumType() )
-		return false;
-	switch( dt.GetTokenType() )
-	{
-	case ttInt8: case ttInt16: case ttInt: case ttInt64:
-	case ttUInt8: case ttUInt16: case ttUInt: case ttUInt64:
-	case ttFloat: case ttDouble:
-		return true;
-	default:
-		return false;
-	}
 }
 
 static bool IsNumberPromotion(eTokenType from, eTokenType to)
@@ -7713,6 +7769,15 @@ asUINT asCCompiler::ImplicitConvPrimitiveToPrimitive(asCExprContext *ctx, const 
 			}
 		}
 
+		// In C++ the result of converting a float value that doesn't fit in the integer type is undefined
+		if( engine->ep.cppArithmetic &&
+			(to.IsIntegerType() || to.IsUnsignedType()) && (!to.IsEnumType() || convType == asIC_EXPLICIT_VAL_CAST) &&
+			(ctx->type.dataType.IsFloatType() || ctx->type.dataType.IsDoubleType()) )
+		{
+			ConvertToTempVariable(ctx);
+			ctx->bc.InstrSHORT_DW(ctx->type.dataType.IsFloatType() ? asBC_CHKf : asBC_CHKd, (short)ctx->type.stackOffset, asDWORD(GetIntegerToken(to)));
+		}
+
 		if (to.IsEnumType() && convType == asIC_EXPLICIT_VAL_CAST)
 		{
 			if (ctx->type.dataType.IsIntegerType() ||
@@ -9500,6 +9565,21 @@ void asCCompiler::ImplicitConversionConstant(asCExprContext *from, const asCData
 	// References cannot be constants
 	if( from->type.dataType.IsReference() ) return;
 
+	// In C++ the result of converting a float value that doesn't fit in the integer type is undefined
+	if( engine->ep.cppArithmetic && (to.IsIntegerType() || to.IsUnsignedType()) &&
+		(from->type.dataType.IsFloatType() || from->type.dataType.IsDoubleType()) )
+	{
+		const double value = from->type.dataType.IsFloatType() ? double(from->type.GetConstantF()) : from->type.GetConstantD();
+		if( !asFloatFitsInteger(value, GetIntegerToken(to)) )
+		{
+			if( node ) Error(asFloatRangeText(value, GetIntegerToken(to)), node);
+			if( from->type.dataType.IsFloatType() )
+				from->type.SetConstantF(0);
+			else
+				from->type.SetConstantD(0);
+		}
+	}
+
 	if((to.IsEnumType() && convType == asIC_EXPLICIT_VAL_CAST))
 	{
 		if( from->type.dataType.IsFloatType() ||
@@ -9791,7 +9871,7 @@ void asCCompiler::ImplicitConversionConstant(asCExprContext *from, const asCData
 			float fc = from->type.GetConstantF();
 			// Some compilers set the value to 0 when converting a negative float to unsigned int.
 			// To maintain a consistent behaviour across compilers we convert to int first.
-			asUINT uic = asUINT(int(fc));
+			asUINT uic = fc < 0 ? asUINT(int(fc)) : asUINT(fc);
 
 			if( float(uic) != fc )
 			{
@@ -9808,7 +9888,7 @@ void asCCompiler::ImplicitConversionConstant(asCExprContext *from, const asCData
 			double fc = from->type.GetConstantD();
 			// Some compilers set the value to 0 when converting a negative double to unsigned int.
 			// To maintain a consistent behaviour across compilers we convert to int first.
-			asUINT uic = asUINT(int(fc));
+			asUINT uic = fc < 0 ? asUINT(int(fc)) : asUINT(fc);
 
 			if( double(uic) != fc )
 			{
@@ -9916,7 +9996,7 @@ void asCCompiler::ImplicitConversionConstant(asCExprContext *from, const asCData
 		{
 			float fc = from->type.GetConstantF();
 			// Convert first to int64 then to uint64 to avoid negative float becoming 0 on gnuc base compilers
-			asQWORD uic = asQWORD(asINT64(fc));
+			asQWORD uic = fc < 0 ? asQWORD(asINT64(fc)) : asQWORD(fc);
 
 #if !defined(_MSC_VER) || _MSC_VER > 1200 // MSVC++ 6
 			// MSVC6 doesn't support this conversion
@@ -9932,7 +10012,7 @@ void asCCompiler::ImplicitConversionConstant(asCExprContext *from, const asCData
 		{
 			double fc = from->type.GetConstantD();
 			// Convert first to int64 then to uint64 to avoid negative float becoming 0 on gnuc base compilers
-			asQWORD uic = asQWORD(asINT64(fc));
+			asQWORD uic = fc < 0 ? asQWORD(asINT64(fc)) : asQWORD(fc);
 
 #if !defined(_MSC_VER) || _MSC_VER > 1200 // MSVC++ 6
 			// MSVC6 doesn't support this conversion
@@ -10655,7 +10735,17 @@ int asCCompiler::CompileCondition(asCScriptNode *expr, asCExprContext *ctx)
 
 			// Try to perform an implicit cast to make the two operands of the same type
 			// Choose the conversion that is the least costly
-			if (le.type.dataType != re.type.dataType)
+			if (engine->ep.cppArithmetic && IsNumberType(le.type.dataType) && IsNumberType(re.type.dataType) &&
+				!le.type.dataType.IsEqualExceptRefAndConst(re.type.dataType))
+			{
+				// C++ converts two numbers of different types to their common type
+				asCDataType to = asCDataType::CreatePrimitive(CommonNumberType(le.type.dataType, re.type.dataType), false);
+				if (!le.type.isConstant) ConvertToVariable(&le);
+				if (!re.type.isConstant) ConvertToVariable(&re);
+				ImplicitConversion(&le, to, cexpr->next, asIC_IMPLICIT_CONV, true);
+				ImplicitConversion(&re, to, cexpr->next->next, asIC_IMPLICIT_CONV, true);
+			}
+			else if (le.type.dataType != re.type.dataType)
 			{
 				asCExprContext tmp(engine);
 				tmp.type = le.type;
@@ -12299,8 +12389,13 @@ int asCCompiler::CompileExpressionValue(asCScriptNode *node, asCExprContext *ctx
 				val = 0;
 			}
 
+			// In C++ the literal is of the first type that it fits in, int, uint, int64, or uint64
+			if( engine->ep.cppArithmetic && (val>>31) == 0 )
+				ctx->type.SetConstantDW(asCDataType::CreatePrimitive(ttInt, true), asDWORD(val));
+			else if( engine->ep.cppArithmetic && (val>>32) != 0 && (val>>63) == 0 )
+				ctx->type.SetConstantQW(asCDataType::CreatePrimitive(ttInt64, true), val);
 			// Do we need 64 bits?
-			if( val>>32 )
+			else if( val>>32 )
 				ctx->type.SetConstantQW(asCDataType::CreatePrimitive(ttUInt64, true), val);
 			else
 				ctx->type.SetConstantDW(asCDataType::CreatePrimitive(ttUInt, true), asDWORD(val));
@@ -14000,7 +14095,9 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 
 		asCDataType to = ctx->type.dataType;
 
-		if( ctx->type.dataType.IsUnsignedType() )
+		if( engine->ep.cppArithmetic )
+			to = asCDataType::CreatePrimitive(PromotedNumberType(ctx->type.dataType), false);
+		else if( ctx->type.dataType.IsUnsignedType() )
 		{
 			if( ctx->type.dataType.GetSizeInMemoryBytes() == 1 )
 				to = asCDataType::CreatePrimitive(ttInt8, false);
@@ -14029,7 +14126,11 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 
 			if( op == ttMinus )
 			{
-				if( ctx->type.dataType.IsIntegerType() && ctx->type.dataType.GetSizeInMemoryDWords() == 1 )
+				if( ctx->type.dataType.IsUnsignedType() && engine->ep.cppArithmetic )
+					ctx->bc.InstrSHORT(ctx->type.dataType.GetSizeInMemoryDWords() == 1 ? asBC_NEGi : asBC_NEGi64, (short)ctx->type.stackOffset);
+				else if( ctx->type.dataType.IsIntegerType() && engine->ep.cppArithmetic )
+					ctx->bc.InstrSHORT(ctx->type.dataType.GetSizeInMemoryDWords() == 1 ? asBC_NEGis : asBC_NEGi64s, (short)ctx->type.stackOffset);
+				else if( ctx->type.dataType.IsIntegerType() && ctx->type.dataType.GetSizeInMemoryDWords() == 1 )
 					ctx->bc.InstrSHORT(asBC_NEGi, (short)ctx->type.stackOffset);
 				else if( ctx->type.dataType.IsIntegerType() && ctx->type.dataType.GetSizeInMemoryDWords() == 2 )
 					ctx->bc.InstrSHORT(asBC_NEGi64, (short)ctx->type.stackOffset);
@@ -14050,7 +14151,18 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 		{
 			if( op == ttMinus )
 			{
-				if (ctx->type.dataType.IsIntegerType())
+				if( engine->ep.cppArithmetic && (ctx->type.dataType.IsIntegerType() || ctx->type.dataType.IsUnsignedType()) )
+				{
+					const bool is64 = ctx->type.dataType.GetSizeInMemoryDWords() == 2;
+					if( ctx->type.dataType.IsIntegerType() &&
+						(is64 ? ctx->type.GetConstantQW() == asQWORD(1)<<63 : ctx->type.GetConstantDW() == asDWORD(1)<<31) )
+						Error(asNegateOverflowText(is64 ? asINT64(ctx->type.GetConstantQW()) : asINT64(int(ctx->type.GetConstantDW())), is64 ? 8 : 4), node);
+					else if( is64 )
+						ctx->type.SetConstantQW(0 - ctx->type.GetConstantQW());
+					else
+						ctx->type.SetConstantDW(0 - ctx->type.GetConstantDW());
+				}
+				else if (ctx->type.dataType.IsIntegerType())
 				{
 					if (ctx->type.dataType.GetSizeInMemoryBytes() == 4)
 						ctx->type.SetConstantDW(-(int)ctx->type.GetConstantDW());
@@ -14117,7 +14229,9 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 
 		asCDataType to = ctx->type.dataType;
 
-		if( ctx->type.dataType.IsIntegerType() )
+		if( engine->ep.cppArithmetic && (ctx->type.dataType.IsIntegerType() || ctx->type.dataType.IsUnsignedType()) )
+			to = asCDataType::CreatePrimitive(PromotedNumberType(ctx->type.dataType), false);
+		else if( ctx->type.dataType.IsIntegerType() )
 		{
 			if( ctx->type.dataType.GetSizeInMemoryBytes() == 1 )
 				to = asCDataType::CreatePrimitive(ttUInt8, false);
@@ -14137,7 +14251,7 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 		if( ctx->type.dataType.IsReference() ) ConvertToVariable(ctx);
 		ImplicitConversion(ctx, to, node, asIC_IMPLICIT_CONV);
 
-		if( ctx->type.dataType.IsUnsignedType() )
+		if( ctx->type.dataType.IsUnsignedType() || (engine->ep.cppArithmetic && ctx->type.dataType.IsIntegerType()) )
 		{
 			if( ctx->type.isConstant )
 			{
@@ -14201,21 +14315,22 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 			return -1;
 		}
 
+		const bool checked = engine->ep.cppArithmetic && ctx->type.dataType.IsIntegerType();
 		if( ctx->type.dataType.IsEqualExceptRef(asCDataType::CreatePrimitive(ttInt64, false)) ||
 			ctx->type.dataType.IsEqualExceptRef(asCDataType::CreatePrimitive(ttUInt64, false)) )
 		{
 			if( op == ttInc )
-				ctx->bc.Instr(asBC_INCi64);
+				ctx->bc.Instr(checked ? asBC_INCi64s : asBC_INCi64);
 			else
-				ctx->bc.Instr(asBC_DECi64);
+				ctx->bc.Instr(checked ? asBC_DECi64s : asBC_DECi64);
 		}
 		else if( ctx->type.dataType.IsEqualExceptRef(asCDataType::CreatePrimitive(ttInt, false)) ||
 			ctx->type.dataType.IsEqualExceptRef(asCDataType::CreatePrimitive(ttUInt, false)) )
 		{
 			if( op == ttInc )
-				ctx->bc.Instr(asBC_INCi);
+				ctx->bc.Instr(checked ? asBC_INCis : asBC_INCi);
 			else
-				ctx->bc.Instr(asBC_DECi);
+				ctx->bc.Instr(checked ? asBC_DECis : asBC_DECi);
 		}
 		else if( ctx->type.dataType.IsEqualExceptRef(asCDataType::CreatePrimitive(ttInt16, false)) ||
 			     ctx->type.dataType.IsEqualExceptRef(asCDataType::CreatePrimitive(ttUInt16, false)) )
@@ -15013,6 +15128,12 @@ int asCCompiler::CompileExpressionPostOp(asCScriptNode *node, asCExprContext *ct
 		{
 			Error(TXT_ILLEGAL_OPERATION, node);
 			return -1;
+		}
+
+		if( engine->ep.cppArithmetic && ctx->type.dataType.IsIntegerType() )
+		{
+			iInc = CheckedInstruction(iInc);
+			iDec = CheckedInstruction(iDec);
 		}
 
 		if( op == ttInc ) ctx->bc.Instr(iInc); else ctx->bc.Instr(iDec);
@@ -16522,9 +16643,17 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 		reservedVariables.SetLength(l);
 	}
 
+	if( op == ttUnrecognizedToken )
+		op = node->tokenType;
+
+	// C++ has no ** operator, so it keeps its own rules
+	const bool cppRules = engine->ep.cppArithmetic && op != ttStarStar && op != ttPowAssign;
+
 	// Both types must now be primitives. Implicitly convert them so they match
 	asCDataType to;
-	if( lctx->type.dataType.IsDoubleType() || rctx->type.dataType.IsDoubleType() )
+	if( cppRules )
+		to.SetTokenType(CommonNumberType(lctx->type.dataType, rctx->type.dataType));
+	else if( lctx->type.dataType.IsDoubleType() || rctx->type.dataType.IsDoubleType() )
 		to.SetTokenType(ttDouble);
 	else if( lctx->type.dataType.IsFloatType() || rctx->type.dataType.IsFloatType() )
 		to.SetTokenType(ttFloat);
@@ -16552,12 +16681,10 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 	}
 
 	// If doing an operation with double constant and float variable, the constant should be converted to float
-	if( (lctx->type.isConstant && lctx->type.dataType.IsDoubleType() && !rctx->type.isConstant && rctx->type.dataType.IsFloatType()) ||
-		(rctx->type.isConstant && rctx->type.dataType.IsDoubleType() && !lctx->type.isConstant && lctx->type.dataType.IsFloatType()) )
+	if( !cppRules &&
+		((lctx->type.isConstant && lctx->type.dataType.IsDoubleType() && !rctx->type.isConstant && rctx->type.dataType.IsFloatType()) ||
+		 (rctx->type.isConstant && rctx->type.dataType.IsDoubleType() && !lctx->type.isConstant && lctx->type.dataType.IsFloatType())) )
 		to.SetTokenType(ttFloat);
-
-	if( op == ttUnrecognizedToken )
-		op = node->tokenType;
 
 	// If integer division is disabled, convert to floating-point
 	if( engine->ep.disableIntegerDivision &&
@@ -16653,6 +16780,7 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 
 	// Verify if we are dividing with a constant zero
 	if( rctx->type.isConstant &&
+		!(cppRules && (to.IsFloatType() || to.IsDoubleType())) &&
 		(op == ttSlash   || op == ttDivAssign ||
 		 op == ttPercent || op == ttModAssign) &&
 		((rctx->type.dataType.GetSizeInMemoryBytes() == 4 && rctx->type.GetConstantDW() == 0) ||
@@ -16802,6 +16930,9 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 			asASSERT(false);
 		}
 
+		if( cppRules && lctx->type.dataType.IsIntegerType() )
+			instruction = CheckedInstruction(instruction);
+
 		// Do the operation
 		int a = AllocateVariable(lctx->type.dataType, true);
 		int b = lctx->type.stackOffset;
@@ -16819,6 +16950,12 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 		#endif
 
 		// Both values are constants
+		if( cppRules && lctx->type.dataType.IsIntegerType() && !CheckConstantMath(lctx, rctx, op, node) )
+		{
+			ctx->type.SetConstantData(lctx->type.dataType, 0);
+			return;
+		}
+
 		if( lctx->type.dataType.IsIntegerType() ||
 			lctx->type.dataType.IsUnsignedType() )
 		{
@@ -16826,11 +16963,11 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 			{
 				int v = 0;
 				if( op == ttPlus )
-					v = int(lctx->type.GetConstantDW()) + int(rctx->type.GetConstantDW());
+					v = int(lctx->type.GetConstantDW() + rctx->type.GetConstantDW());
 				else if( op == ttMinus )
-					v = int(lctx->type.GetConstantDW()) - int(rctx->type.GetConstantDW());
+					v = int(lctx->type.GetConstantDW() - rctx->type.GetConstantDW());
 				else if( op == ttStar )
-					v = int(lctx->type.GetConstantDW()) * int(rctx->type.GetConstantDW());
+					v = int(lctx->type.GetConstantDW() * rctx->type.GetConstantDW());
 				else if( op == ttSlash )
 				{
 					// TODO: Should probably report an error, rather than silently convert the value to 0
@@ -16868,18 +17005,18 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 				ctx->type.SetConstantDW(lctx->type.dataType, v);
 
 				// If the right value is greater than the left value in a minus operation, then we need to convert the type to int
-				if( lctx->type.dataType.GetTokenType() == ttUInt && op == ttMinus && lctx->type.GetConstantDW() < rctx->type.GetConstantDW())
+				if( !cppRules && lctx->type.dataType.GetTokenType() == ttUInt && op == ttMinus && lctx->type.GetConstantDW() < rctx->type.GetConstantDW())
 					ctx->type.dataType.SetTokenType(ttInt);
 			}
 			else
 			{
 				asQWORD v = 0;
 				if( op == ttPlus )
-					v = asINT64(lctx->type.GetConstantQW()) + asINT64(rctx->type.GetConstantQW());
+					v = lctx->type.GetConstantQW() + rctx->type.GetConstantQW();
 				else if( op == ttMinus )
-					v = asINT64(lctx->type.GetConstantQW()) - asINT64(rctx->type.GetConstantQW());
+					v = lctx->type.GetConstantQW() - rctx->type.GetConstantQW();
 				else if( op == ttStar )
-					v = asINT64(lctx->type.GetConstantQW()) * asINT64(rctx->type.GetConstantQW());
+					v = lctx->type.GetConstantQW() * rctx->type.GetConstantQW();
 				else if( op == ttSlash )
 				{
 					// TODO: Should probably report an error, rather than silently convert the value to 0
@@ -16917,7 +17054,7 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 				ctx->type.SetConstantQW(lctx->type.dataType, v);
 
 				// If the right value is greater than the left value in a minus operation, then we need to convert the type to int
-				if( lctx->type.dataType.GetTokenType() == ttUInt64 && op == ttMinus && lctx->type.GetConstantQW() < rctx->type.GetConstantQW())
+				if( !cppRules && lctx->type.dataType.GetTokenType() == ttUInt64 && op == ttMinus && lctx->type.GetConstantQW() < rctx->type.GetConstantQW())
 					ctx->type.dataType.SetTokenType(ttInt64);
 			}
 		}
@@ -16932,7 +17069,7 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 				v = lctx->type.GetConstantF() * rctx->type.GetConstantF();
 			else if( op == ttSlash )
 			{
-				if( rctx->type.GetConstantF() == 0 )
+				if( rctx->type.GetConstantF() == 0 && !cppRules )
 					v = 0;
 				else
 					v = lctx->type.GetConstantF() / rctx->type.GetConstantF();
@@ -16988,7 +17125,7 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 					v = lctx->type.GetConstantD() * rctx->type.GetConstantD();
 				else if( op == ttSlash )
 				{
-					if( rctx->type.GetConstantD() == 0 )
+					if( rctx->type.GetConstantD() == 0 && !cppRules )
 						v = 0;
 					else
 						v = lctx->type.GetConstantD() / rctx->type.GetConstantD();
@@ -17019,6 +17156,44 @@ void asCCompiler::CompileMathOperator(asCScriptNode *node, asCExprContext *lctx,
 			asASSERT(false);
 		}
 	}
+}
+
+// Reports the constant operations that would raise an exception when done in the script
+bool asCCompiler::CheckConstantMath(asCExprContext *lctx, asCExprContext *rctx, eTokenType op, asCScriptNode *node)
+{
+	const bool is64 = lctx->type.dataType.GetSizeInMemoryDWords() == 2;
+	const asINT64 l = is64 ? asINT64(lctx->type.GetConstantQW()) : asINT64(int(lctx->type.GetConstantDW()));
+	const asINT64 r = is64 ? asINT64(rctx->type.GetConstantQW()) : asINT64(int(rctx->type.GetConstantDW()));
+	const size_t bytes = is64 ? 8 : 4;
+
+	bool ok = true;
+	asINT64 result = 0;
+	if( op == ttPlus )
+		ok = asCheckedAdd(l, r, result);
+	else if( op == ttMinus )
+		ok = asCheckedSub(l, r, result);
+	else if( op == ttStar )
+		ok = asCheckedMul(l, r, result);
+	else if( op == ttSlash || op == ttPercent )
+	{
+		if( r == -1 && !asCheckedSub(asINT64(0), l, result) )
+			ok = false;
+		else if( r == -1 )
+			result = -l;
+		if( !ok || (!is64 && result != asINT64(int(asDWORD(result)))) )
+		{
+			Error(asDivideOverflowText(l, bytes), node);
+			return false;
+		}
+		return true;
+	}
+
+	if( !ok || (!is64 && result != asINT64(int(asDWORD(result)))) )
+	{
+		Error(asOverflowText(l, op == ttPlus ? '+' : op == ttMinus ? '-' : '*', r, bytes), node);
+		return false;
+	}
+	return true;
 }
 
 void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lctx, asCExprContext *rctx, asCExprContext *ctx, eTokenType op)
@@ -17072,6 +17247,9 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 
 		// Convert left hand operand to integer if it's not already one
 		asCDataType to;
+		asCDataType common;
+		if( engine->ep.cppArithmetic )
+			common.SetTokenType(CommonNumberType(lctx->type.dataType, rctx->type.dataType));
 		if( lctx->type.dataType.GetSizeInMemoryDWords() == 2 ||
 			rctx->type.dataType.GetSizeInMemoryDWords() == 2 )
 			to.SetTokenType(ttInt64);
@@ -17085,6 +17263,8 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 			to.SetTokenType( to.GetSizeOnStackDWords() == 1 ? ttUInt : ttUInt64 );
 		else
 			to.SetTokenType( to.GetSizeOnStackDWords() == 1 ? ttInt : ttInt64 );
+		if( engine->ep.cppArithmetic )
+			to = common;
 		ImplicitConversion(lctx, to, node, asIC_IMPLICIT_CONV, true);
 		reservedVariables.SetLength(l);
 
@@ -17107,6 +17287,8 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 			to.SetTokenType( to.GetSizeOnStackDWords() == 1 ? ttUInt : ttUInt64 );
 		else
 			to.SetTokenType( to.GetSizeOnStackDWords() == 1 ? ttInt : ttInt64 );
+		if( engine->ep.cppArithmetic )
+			to = common;
 		ImplicitConversion(rctx, to, node, asIC_IMPLICIT_CONV, true);
 		reservedVariables.SetLength(l);
 		if( rctx->type.dataType != to )
@@ -17234,6 +17416,16 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 				to = asCDataType::CreatePrimitive(ttInt, false);
 		}
 
+		// C++ promotes the left operand, and shifts signed values arithmetically
+		if( engine->ep.cppArithmetic )
+		{
+			to = asCDataType::CreatePrimitive(PromotedNumberType(lctx->type.dataType), false);
+			if( to.IsIntegerType() && op == ttBitShiftRight )
+				op = ttBitShiftRightArith;
+			else if( to.IsIntegerType() && op == ttShiftRightLAssign )
+				op = ttShiftRightAAssign;
+		}
+
 		// Do the actual conversion
 		int l = int(reservedVariables.GetLength());
 		rctx->bc.GetVarsUsed(reservedVariables);
@@ -17255,9 +17447,16 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 		// Right operand must be 32bit uint
 		l = int(reservedVariables.GetLength());
 		lctx->bc.GetVarsUsed(reservedVariables);
-		ImplicitConversion(rctx, asCDataType::CreatePrimitive(ttUInt, true), node, asIC_IMPLICIT_CONV, true);
+		if( engine->ep.cppArithmetic )
+		{
+			// The count keeps its sign and all its bits, so a count that is out of range is seen as such
+			if( IsNumberType(rctx->type.dataType) && !rctx->type.dataType.IsFloatType() && !rctx->type.dataType.IsDoubleType() )
+				ImplicitConversion(rctx, asCDataType::CreatePrimitive(ttInt64, true), node, asIC_EXPLICIT_VAL_CAST, true);
+		}
+		else
+			ImplicitConversion(rctx, asCDataType::CreatePrimitive(ttUInt, true), node, asIC_IMPLICIT_CONV, true);
 		reservedVariables.SetLength(l);
-		if( !rctx->type.dataType.IsUnsignedType() )
+		if( engine->ep.cppArithmetic ? rctx->type.dataType.GetTokenType() != ttInt64 : !rctx->type.dataType.IsUnsignedType() )
 		{
 			asCString str;
 			str.Format(TXT_NO_CONVERSION_s_TO_s, rctx->type.dataType.Format(outFunc->nameSpace).AddressOf(), "uint");
@@ -17310,6 +17509,9 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 					instruction = asBC_BSRA64;
 			}
 
+			if( engine->ep.cppArithmetic )
+				instruction = CheckedInstruction(instruction);
+
 			// Do the operation
 			int a = AllocateVariable(lctx->type.dataType, true);
 			int b = lctx->type.stackOffset;
@@ -17321,6 +17523,19 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 		}
 		else
 		{
+			if( engine->ep.cppArithmetic )
+			{
+				const int bits = lctx->type.dataType.GetSizeInMemoryDWords() * 32;
+				const asINT64 count = asINT64(rctx->type.GetConstantQW());
+				if( count < 0 || count >= bits )
+				{
+					Error(asShiftText(count, bits), node);
+					ctx->type.SetConstantData(lctx->type.dataType, 0);
+					return;
+				}
+				rctx->type.SetConstantDW(asCDataType::CreatePrimitive(ttUInt, true), asDWORD(count));
+			}
+
 			if( lctx->type.dataType.GetSizeInMemoryDWords() == 1 )
 			{
 				asDWORD v = 0;
@@ -17371,7 +17586,9 @@ void asCCompiler::CompileComparisonOperator(asCScriptNode *node, asCExprContext 
 
 	// Implicitly convert the operands to matching types
 	asCDataType to;
-	if( lctx->type.dataType.IsDoubleType() || rctx->type.dataType.IsDoubleType() )
+	if( engine->ep.cppArithmetic && !(lctx->type.dataType.IsBooleanType() && rctx->type.dataType.IsBooleanType()) )
+		to.SetTokenType(CommonNumberType(lctx->type.dataType, rctx->type.dataType));
+	else if( lctx->type.dataType.IsDoubleType() || rctx->type.dataType.IsDoubleType() )
 		to.SetTokenType(ttDouble);
 	else if( lctx->type.dataType.IsFloatType() || rctx->type.dataType.IsFloatType() )
 		to.SetTokenType(ttFloat);
@@ -17401,8 +17618,9 @@ void asCCompiler::CompileComparisonOperator(asCScriptNode *node, asCExprContext 
 	}
 
 	// If doing an operation with double constant and float variable, the constant should be converted to float
-	if( (lctx->type.isConstant && lctx->type.dataType.IsDoubleType() && !rctx->type.isConstant && rctx->type.dataType.IsFloatType()) ||
-		(rctx->type.isConstant && rctx->type.dataType.IsDoubleType() && !lctx->type.isConstant && lctx->type.dataType.IsFloatType()) )
+	if( !engine->ep.cppArithmetic &&
+		((lctx->type.isConstant && lctx->type.dataType.IsDoubleType() && !rctx->type.isConstant && rctx->type.dataType.IsFloatType()) ||
+		 (rctx->type.isConstant && rctx->type.dataType.IsDoubleType() && !lctx->type.isConstant && lctx->type.dataType.IsFloatType())) )
 		to.SetTokenType(ttFloat);
 
 	asASSERT( to.GetTokenType() != ttUnrecognizedToken );
@@ -17413,7 +17631,8 @@ void asCCompiler::CompileComparisonOperator(asCScriptNode *node, asCExprContext 
 	{
 		asCExprContext *opCtx = n ? rctx : lctx;
 
-		if( opCtx->type.dataType.IsUnsignedType() != to.IsUnsignedType() )
+		// With the rules of C++ only a signed value that is converted to an unsigned type can change its value
+		if( engine->ep.cppArithmetic ? (to.IsUnsignedType() && opCtx->type.dataType.IsIntegerType()) : (opCtx->type.dataType.IsUnsignedType() != to.IsUnsignedType()) )
 		{
 			// We have a mismatch, unless the value is a literal constant and the conversion won't affect its value
 			signMismatch = true;
@@ -17605,6 +17824,16 @@ void asCCompiler::CompileComparisonOperator(asCScriptNode *node, asCExprContext 
 			int b = lctx->type.stackOffset;
 			int c = rctx->type.stackOffset;
 
+			// The instructions give 'greater' when a value is NaN, so 'a > b' is done as 'b < a' to be false as in C++
+			if( engine->ep.cppArithmetic && (op == ttGreaterThan || op == ttGreaterThanOrEqual) &&
+				(lctx->type.dataType.IsFloatType() || lctx->type.dataType.IsDoubleType()) )
+			{
+				int t = b;
+				b = c;
+				c = t;
+				iT = op == ttGreaterThan ? asBC_TS : asBC_TNP;
+			}
+
 			ctx->bc.InstrW_W(iCmp, b, c);
 			ctx->bc.Instr(iT);
 			ctx->bc.InstrSHORT(asBC_CpyRtoV4, (short)a);
@@ -17654,9 +17883,10 @@ void asCCompiler::CompileComparisonOperator(asCScriptNode *node, asCExprContext 
 			int i = 0;
 			if( lctx->type.dataType.IsIntegerType() && lctx->type.dataType.GetSizeInMemoryDWords() == 1 )
 			{
-				int v = int(lctx->type.GetConstantDW()) - int(rctx->type.GetConstantDW());
-				if( v < 0 ) i = -1;
-				if( v > 0 ) i = 1;
+				int v1 = int(lctx->type.GetConstantDW());
+				int v2 = int(rctx->type.GetConstantDW());
+				if( v1 < v2 ) i = -1;
+				if( v1 > v2 ) i = 1;
 			}
 			else if( lctx->type.dataType.IsUnsignedType() && lctx->type.dataType.GetSizeInMemoryDWords() == 1 )
 			{
@@ -17667,9 +17897,10 @@ void asCCompiler::CompileComparisonOperator(asCScriptNode *node, asCExprContext 
 			}
 			else if( lctx->type.dataType.IsIntegerType() && lctx->type.dataType.GetSizeInMemoryDWords() == 2 )
 			{
-				asINT64 v = asINT64(lctx->type.GetConstantQW()) - asINT64(rctx->type.GetConstantQW());
-				if( v < 0 ) i = -1;
-				if( v > 0 ) i = 1;
+				asINT64 v1 = asINT64(lctx->type.GetConstantQW());
+				asINT64 v2 = asINT64(rctx->type.GetConstantQW());
+				if( v1 < v2 ) i = -1;
+				if( v1 > v2 ) i = 1;
 			}
 			else if( lctx->type.dataType.IsUnsignedType() && lctx->type.dataType.GetSizeInMemoryDWords() == 2 )
 			{
@@ -17680,15 +17911,17 @@ void asCCompiler::CompileComparisonOperator(asCScriptNode *node, asCExprContext 
 			}
 			else if( lctx->type.dataType.IsFloatType() )
 			{
-				float v = lctx->type.GetConstantF() - rctx->type.GetConstantF();
-				if( v < 0 ) i = -1;
-				if( v > 0 ) i = 1;
+				float v1 = lctx->type.GetConstantF();
+				float v2 = rctx->type.GetConstantF();
+				if( v1 < v2 ) i = -1;
+				if( v1 > v2 ) i = 1;
 			}
 			else if( lctx->type.dataType.IsDoubleType() )
 			{
-				double v = lctx->type.GetConstantD() - rctx->type.GetConstantD();
-				if( v < 0 ) i = -1;
-				if( v > 0 ) i = 1;
+				double v1 = lctx->type.GetConstantD();
+				double v2 = rctx->type.GetConstantD();
+				if( v1 < v2 ) i = -1;
+				if( v1 > v2 ) i = 1;
 			}
 
 

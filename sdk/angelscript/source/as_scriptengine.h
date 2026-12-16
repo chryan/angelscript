@@ -531,6 +531,7 @@ public:
 		bool   foreachSupport;
 		bool   allowReferenceVariables;
 		bool   strictNumericOverloads;
+		bool   cppArithmetic;
 	} ep;
 
 	// Callbacks
