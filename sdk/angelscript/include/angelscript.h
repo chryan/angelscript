@@ -915,6 +915,9 @@ public:
 	virtual void *SetUserData(void *data, asPWORD type = 0) = 0;
 	virtual void *GetUserData(asPWORD type = 0) const = 0;
 
+	// Montage: calling functions of other modules
+	virtual int AddDependency(asIScriptModule *module) = 0;
+
 protected:
 	virtual ~asIScriptModule() {}
 };

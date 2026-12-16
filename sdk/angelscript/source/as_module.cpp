@@ -1858,5 +1858,17 @@ asDWORD asCModule::SetAccessMask(asDWORD mask)
 	return old;
 }
 
+// interface
+int asCModule::AddDependency(asIScriptModule *module)
+{
+	asCModule *dependency = static_cast<asCModule*>(module);
+	if( dependency == 0 || dependency == this || dependency->m_engine != m_engine )
+		return asINVALID_ARG;
+
+	if( !m_dependencies.Exists(dependency) )
+		m_dependencies.PushLast(dependency);
+	return asSUCCESS;
+}
+
 END_AS_NAMESPACE
 

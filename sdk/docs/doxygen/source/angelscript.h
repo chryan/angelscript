@@ -2799,6 +2799,24 @@ public:
 	virtual void *GetUserData(asPWORD type = 0) const = 0;
 	//! \}
 
+	//! \name Dependencies
+	//! \{
+
+	//! \brief Makes another module's global functions visible to this one.
+	//! \param[in] module The module whose functions scripts in this module can call
+	//! \return A negative value on error
+	//! \retval asINVALID_ARG The module is null, this module, or belongs to another engine.
+	//!
+	//! Functions declared in the other module are found as if they were declared in this one, and are called
+	//! directly, at the same cost. Only the functions the other module declares itself become visible, not those
+	//! of its own dependencies. Declaring a function that a dependency already declares with the same parameters
+	//! is a compile error.
+	//!
+	//! Build the other module first, and don't rebuild or discard it while this module exists.
+	//! \ref asIScriptModule::SaveByteCode doesn't support calls to dependencies yet.
+	virtual int AddDependency(asIScriptModule *module) = 0;
+	//! \}
+
 protected:
 	virtual ~asIScriptModule() {}
 };

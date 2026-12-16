@@ -5994,6 +5994,15 @@ void asCBuilder::GetFunctionDescriptions(const char *name, asCArray<int> &funcs,
 		funcs.PushLast(f->id);
 	}
 
+	// Get the global functions of the modules this one depends on
+	for( asUINT d = 0; d < module->m_dependencies.GetLength(); d++ )
+	{
+		const asCSymbolTable<asCScriptFunction> &functions = module->m_dependencies[d]->m_globalFunctions;
+		const asCArray<unsigned int> &dependencyIdxs = functions.GetIndexes(ns, name);
+		for( n = 0; n < dependencyIdxs.GetLength(); n++ )
+			funcs.PushLast(functions.Get(dependencyIdxs[n])->id);
+	}
+
 	// Add the imported functions
 	// TODO: optimize: Linear search: This is probably not that critial. Also bindInformation will probably be removed in near future
 	for( n = 0; n < module->m_bindInformations.GetLength(); n++ )

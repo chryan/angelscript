@@ -164,6 +164,9 @@ public:
 	virtual void *SetUserData(void *data, asPWORD type);
 	virtual void *GetUserData(asPWORD type) const;
 
+	// Dependencies
+	virtual int AddDependency(asIScriptModule *module);
+
 //-----------------------------------------------
 // Internal
 //-----------------------------------------------
@@ -225,6 +228,8 @@ public:
 	// This array holds global functions declared in the module. These references are not counted,
 	// as the same pointer is always present in the scriptFunctions array too.
 	asCSymbolTable<asCScriptFunction> m_globalFunctions; // doesn't increase ref count
+	// These modules' global functions are visible to this module's scripts
+	asCArray<asCModule *>             m_dependencies; // doesn't increase ref count
 	// This array holds imported functions in the module.
 	asCArray<sBindInfo *>             m_bindInformations; // increases ref count
 	// This array holds template instance types created for the module's object types

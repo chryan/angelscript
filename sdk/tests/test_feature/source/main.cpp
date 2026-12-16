@@ -62,6 +62,7 @@ namespace TestForEach           { bool Test(); }
 namespace TestRefVar            { bool Test(); }
 namespace TestStrictOverloads   { bool Test(); }
 namespace TestCppArithmetic     { bool Test(); }
+namespace TestModuleDependency  { bool Test(); }
 namespace TestException         { bool Test(); }
 namespace TestCDeclReturn       { bool Test(); }
 namespace TestCustomMem         { bool Test(); }
@@ -267,6 +268,7 @@ int allTests()
 		if( TestRefVar::Test()                      ) goto failed; else PRINTF("-- TestRefVar passed\n");
 		if( TestStrictOverloads::Test()             ) goto failed; else PRINTF("-- TestStrictOverloads passed\n");
 		if( TestCppArithmetic::Test()               ) goto failed; else PRINTF("-- TestCppArithmetic passed\n");
+		if( TestModuleDependency::Test()            ) goto failed; else PRINTF("-- TestModuleDependency passed\n");
 		if( TestContext::Test()                     ) goto failed; else PRINTF("-- TestContext passed\n");
 		if( TestComposition::Test()                 ) goto failed; else PRINTF("-- TestComposition passed\n");
 		if( TestPropIntegerDivision::Test()         ) goto failed; else PRINTF("-- TestPropIntegerDivision passed\n");

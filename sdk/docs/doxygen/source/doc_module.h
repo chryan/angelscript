@@ -32,7 +32,8 @@ While modules are independent, it may sometimes be necessary to exchange informa
 be accomplished in many different ways. One way is through \ref asIScriptModule::BindImportedFunction "function binding",
 where one module imports functions from another module and call those directly. Another way is with \ref doc_script_shared 
 "shared script entities", where handles to objects or functions can be exchanged between the modules. A third alternative
-is through messaging or proxy functions exposed by the application. 
+is through messaging or proxy functions exposed by the application. When one module simply builds on another, 
+\ref asIScriptModule::AddDependency makes all the other module's global functions visible to it.
 
 All of these alternatives require a little code from the application, as one module doesn't automatically 
 see another without the application's knowledge.
