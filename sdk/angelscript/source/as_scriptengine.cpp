@@ -6430,7 +6430,7 @@ asITypeInfo *asCScriptEngine::GetTypedefByIndex(asUINT index) const
 }
 
 // interface
-int asCScriptEngine::RegisterEnum(const char* typeName, const char* underlyingType)
+int asCScriptEngine::RegisterEnum(const char* typeName, const char* underlyingType, bool isFlags)
 {
 	//	Check the name
 	if( NULL == typeName )
@@ -6486,6 +6486,7 @@ int asCScriptEngine::RegisterEnum(const char* typeName, const char* underlyingTy
 	st->name = typeName;
 	st->nameSpace = defaultNamespace;
 	st->enumType = dataType;
+	st->isFlags = isFlags;
 
 	allRegisteredTypes.Insert(asSNameSpaceNamePair(st->nameSpace, st->name), st);
 	registeredEnums.PushLast(st);

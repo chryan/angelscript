@@ -4706,6 +4706,7 @@ int asCBuilder::RegisterEnum(asCScriptNode *node, asCScriptCode *file, asSNameSp
 	// Is it a shared enum?
 	bool isShared = false;
 	bool isExternal = false;
+	bool isFlags = false;
 	asCEnumType *existingSharedType = 0;
 	asCScriptNode *tmp = node->firstChild;
 	while( tmp->nodeType == snIdentifier )
@@ -4714,6 +4715,8 @@ int asCBuilder::RegisterEnum(asCScriptNode *node, asCScriptCode *file, asSNameSp
 			isShared = true;
 		else if (file->TokenEquals(tmp->tokenPos, tmp->tokenLength, EXTERNAL_TOKEN))
 			isExternal = true;
+		else if (file->TokenEquals(tmp->tokenPos, tmp->tokenLength, FLAGS_TOKEN))
+			isFlags = true;
 		else
 			break;
 		tmp = tmp->next;
@@ -4747,7 +4750,8 @@ int asCBuilder::RegisterEnum(asCScriptNode *node, asCScriptCode *file, asSNameSp
 				(o->flags & asOBJ_ENUM) &&
 				o->name == name &&
 				o->nameSpace == ns &&
-				CastToEnumType(o)->enumType == type)
+				CastToEnumType(o)->enumType == type &&
+				CastToEnumType(o)->isFlags == isFlags)
 			{
 				existingSharedType = CastToEnumType(o);
 				break;
@@ -4792,6 +4796,7 @@ int asCBuilder::RegisterEnum(asCScriptNode *node, asCScriptCode *file, asSNameSp
 			st->nameSpace = ns;
 			st->module    = module;
 			st->enumType  = type;
+			st->isFlags   = isFlags;
 		}
 		module->AddEnumType(st);
 

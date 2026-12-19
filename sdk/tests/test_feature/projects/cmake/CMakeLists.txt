@@ -70,6 +70,7 @@ add_executable(
         ../../source/test_refvar.cpp
         ../../source/test_strictoverloads.cpp
         ../../source/test_cpparithmetic.cpp
+        ../../source/test_flagsenum.cpp
         ../../source/test_moduledependency.cpp
         ../../source/test_funcoverload.cpp
         ../../source/test_functionptr.cpp

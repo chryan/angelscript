@@ -316,6 +316,7 @@ const char * const THIS_TOKEN      = "this";
 const char * const FROM_TOKEN      = "from";
 const char * const SUPER_TOKEN     = "super";
 const char * const SHARED_TOKEN    = "shared";
+const char * const FLAGS_TOKEN     = "flags";
 const char * const FINAL_TOKEN     = "final";
 const char * const OVERRIDE_TOKEN  = "override";
 const char * const GET_TOKEN       = "get";

@@ -1583,6 +1583,7 @@ public:
 	//! \brief Registers an enum type.
 	//! \param[in] typeName The name of the enum type.
 	//! \param[in] underlyingType The underlying type for the enum.
+	//! \param[in] isFlags True if the enum's values are bit flags: then |, &, ^ and ~ on values of the enum give the enum, not an integer.
 	//! \return The type id on success, or a negative value on error.
 	//! \retval asINVALID_NAME \a type is null, not an identifier, or it is a reserved keyword.
 	//! \retval asALREADY_REGISTERED Another type with this name already exists.
@@ -1591,7 +1592,7 @@ public:
 	//!
 	//! This method registers an enum type in the engine. The enum values should then be registered 
 	//! with \ref RegisterEnumValue.
-	virtual int          RegisterEnum(const char* typeName, const char* underlyingType = "int32") = 0;
+	virtual int          RegisterEnum(const char* typeName, const char* underlyingType = "int32", bool isFlags = false) = 0;
 	//! \brief Registers an enum value.
 	//! \param[in] type The name of the enum type.
 	//! \param[in] name The name of the enum value.

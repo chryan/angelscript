@@ -203,6 +203,7 @@ public:
 
 	asCArray<asSEnumValue*> enumValues;
 	asCDataType enumType;
+	bool        isFlags = false;
 
 	asUINT      GetEnumValueCount() const;
 	const char *GetEnumValueByIndex(asUINT index, asINT64 *outValue) const;

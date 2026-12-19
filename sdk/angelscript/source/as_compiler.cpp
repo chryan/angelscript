@@ -59,6 +59,12 @@
 
 BEGIN_AS_NAMESPACE
 
+static asCEnumType *FlagsEnumOf(const asCDataType &dt)
+{
+	asCEnumType *type = CastToEnumType(dt.GetTypeInfo());
+	return (type && type->isFlags) ? type : 0;
+}
+
 // The type C++ promotes a number to before using it in an expression
 static eTokenType PromotedNumberType(const asCDataType &dt)
 {
@@ -14227,6 +14233,9 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 		if( ProcessPropertyGetAccessor(ctx, node) < 0 )
 			return -1;
 
+		// ~ on a value of a flags enum gives that enum
+		asCEnumType *flagsEnum = FlagsEnumOf(ctx->type.dataType);
+
 		asCDataType to = ctx->type.dataType;
 
 		if( engine->ep.cppArithmetic && (ctx->type.dataType.IsIntegerType() || ctx->type.dataType.IsUnsignedType()) )
@@ -14263,6 +14272,8 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 					ctx->type.SetConstantDW(~ctx->type.GetConstantDW());
 				else
 					ctx->type.SetConstantQW(~ctx->type.GetConstantQW());
+				if( flagsEnum )
+					ImplicitConversion(ctx, asCDataType::CreateType(flagsEnum, false), node, asIC_EXPLICIT_VAL_CAST);
 				return 0;
 			}
 
@@ -14273,6 +14284,9 @@ int asCCompiler::CompileExpressionPreOp(asCScriptNode *node, asCExprContext *ctx
 				ctx->bc.InstrSHORT(asBC_BNOT, (short)ctx->type.stackOffset);
 			else
 				ctx->bc.InstrSHORT(asBC_BNOT64, (short)ctx->type.stackOffset);
+
+			if( flagsEnum )
+				ImplicitConversion(ctx, asCDataType::CreateType(flagsEnum, false), node, asIC_EXPLICIT_VAL_CAST);
 		}
 		else
 		{
@@ -17200,6 +17214,11 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 {
 	// TODO: If a constant is only using 32bits, then a 32bit operation is preferred
 
+	// &, | and ^ on two values of the same flags enum give that enum
+	asCEnumType *flagsEnum = FlagsEnumOf(lctx->type.dataType);
+	if( flagsEnum != FlagsEnumOf(rctx->type.dataType) )
+		flagsEnum = 0;
+
 	// If either operand is a non-primitive then use the primitive type
 	if (!lctx->type.dataType.IsPrimitive())
 	{
@@ -17382,6 +17401,9 @@ void asCCompiler::CompileBitwiseOperator(asCScriptNode *node, asCExprContext *lc
 				ctx->type.SetConstantDW(lctx->type.dataType, v);
 			}
 		}
+
+		if( flagsEnum )
+			ImplicitConversion(ctx, asCDataType::CreateType(flagsEnum, false), node, asIC_EXPLICIT_VAL_CAST);
 	}
 	else if( op == ttBitShiftLeft       || op == ttShiftLeftAssign   ||
 		     op == ttBitShiftRight      || op == ttShiftRightLAssign ||

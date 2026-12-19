@@ -1667,6 +1667,7 @@ void asCReader::ReadTypeDeclaration(asCTypeInfo *type, int phase, bool *isExtern
 				return;
 			}
 			t->enumType = asCDataType::CreatePrimitive(tt, false);
+			t->isFlags = ReadEncodedUInt() != 0;
 
 			int count = SanityCheck(ReadEncodedUInt(), 1000000);
 			bool sharedExists = existingShared.MoveTo(0, type);
@@ -2168,7 +2169,7 @@ asQWORD asCReader::ReadEncodedUInt64()
 		i = b;
 	}
 	if( isNegative )
-		i = (asQWORD)(-asINT64(i));
+		i = asQWORD(0) - i;
 
 	return i;
 }
@@ -4595,6 +4596,7 @@ void asCWriter::WriteTypeDeclaration(asCTypeInfo *type, int phase)
 			// underlying type
 			asCEnumType* t = CastToEnumType(type);
 			WriteEncodedInt64(t->enumType.GetTokenType());
+			WriteEncodedInt64(t->isFlags ? 1 : 0);
 
 			// enumValues[]
 			int size = (int)t->enumValues.GetLength();
@@ -4686,10 +4688,10 @@ void asCWriter::WriteTypeDeclaration(asCTypeInfo *type, int phase)
 	}
 }
 
-void asCWriter::WriteEncodedInt64(asINT64 i)
+void asCWriter::WriteEncodedInt64(asINT64 value)
 {
-	asBYTE signBit = ( i & asINT64(1)<<63 ) ? 0x80 : 0;
-	if( signBit ) i = -i;
+	asBYTE signBit = ( value < 0 ) ? 0x80 : 0;
+	asQWORD i = signBit ? asQWORD(0) - asQWORD(value) : asQWORD(value);
 
 	asBYTE b;
 	if( i < (1<<6) )

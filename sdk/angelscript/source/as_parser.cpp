@@ -2608,7 +2608,8 @@ asCScriptNode *asCParser::ParseScript(bool inBlock)
 			while (IdentifierIs(t1, SHARED_TOKEN) ||
 				IdentifierIs(t1, EXTERNAL_TOKEN) ||
 				IdentifierIs(t1, FINAL_TOKEN) ||
-				IdentifierIs(t1, ABSTRACT_TOKEN))
+				IdentifierIs(t1, ABSTRACT_TOKEN) ||
+				IdentifierIs(t1, FLAGS_TOKEN))
 				GetToken(&t1);
 			RewindTo(&tStart);
 
@@ -2838,7 +2839,8 @@ asCScriptNode *asCParser::ParseEnumeration()
 	// Optional 'shared' and 'external' token
 	GetToken(&token);
 	while( IdentifierIs(token, SHARED_TOKEN) ||
-		   IdentifierIs(token, EXTERNAL_TOKEN) )
+		   IdentifierIs(token, EXTERNAL_TOKEN) ||
+		   IdentifierIs(token, FLAGS_TOKEN) )
 	{
 		RewindTo(&token);
 		node->AddChildLast(ParseIdentifier());
