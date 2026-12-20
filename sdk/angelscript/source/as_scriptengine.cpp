@@ -4117,7 +4117,13 @@ asCDataType asCScriptEngine::DetermineTypeForTemplate(bool &success, const asCDa
 
 			for( asUINT m = 0; m < templateSubTypes.GetLength(); m++ )
 				if( origType->templateSubTypes[n].GetTypeInfo() == templateSubTypes[m].GetTypeInfo() )
-					tmplSubTypes.PushLast(targetSubTypes[m]);
+				{
+					// A subtype declared as const, e.g. array<const T>, stays const in the instance
+					asCDataType subType = targetSubTypes[m];
+					if( origType->templateSubTypes[n].IsReadOnly() )
+						subType.MakeReadOnly(true);
+					tmplSubTypes.PushLast(subType);
+				}
 
 			if( tmplSubTypes.GetLength() != n+1 )
 			{

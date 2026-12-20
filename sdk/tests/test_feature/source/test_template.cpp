@@ -422,6 +422,47 @@ bool Test()
 		engine->ShutDownAndRelease();
 	}
 
+	// A template method's sub types can be used inside other template types in its declaration,
+	// even when the object type knows no other method that names them
+	{
+		asIScriptEngine* engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+		engine->SetDefaultNamespace("eng");
+		engine->RegisterObjectType("Box<class T>", 0, asOBJ_REF | asOBJ_NOCOUNT | asOBJ_TEMPLATE);
+		engine->RegisterObjectType("Info", 0, asOBJ_REF | asOBJ_NOCOUNT);
+		r = engine->RegisterObjectMethod("Info", "Box<const T>@ find<class T>() const", asFUNCTION(ReturnOne_Generic), asCALL_GENERIC);
+		if (r < 0)
+			TEST_FAILED;
+		r = engine->RegisterObjectMethod("Info", "Box<T>@ pick<class T>(Box<T>@ other) const", asFUNCTION(ReturnOne_Generic), asCALL_GENERIC);
+		if (r < 0)
+			TEST_FAILED;
+		r = engine->RegisterGlobalFunction("Box<const T>@ make<class T>()", asFUNCTION(ReturnOne_Generic), asCALL_GENERIC);
+		if (r < 0)
+			TEST_FAILED;
+		engine->SetDefaultNamespace("");
+
+		asIScriptModule* mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+			"void use(const eng::Info& info) \n"
+			"{ \n"
+			"  eng::Box<const int>@ a = info.find<int>(); \n"
+			"  eng::Box<float>@ b = null; \n"
+			"  eng::Box<float>@ c = info.pick<float>(b); \n"
+			"  eng::Box<const int>@ d = eng::make<int>(); \n"
+			"} \n"
+			);
+		r = mod->Build();
+		if (r < 0)
+			TEST_FAILED;
+		if (bout.buffer != "")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+		engine->ShutDownAndRelease();
+	}
+
 	// Templated function with value type
 	// https://gamedev.net/forums/topic/719840-templated-function-with-value-type-assert/
 	{

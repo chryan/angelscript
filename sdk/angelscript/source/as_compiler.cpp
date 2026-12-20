@@ -16373,8 +16373,10 @@ int asCCompiler::CompileOperator(asCScriptNode *node, asCExprContext *lctx, asCE
 		if( CompileOverloadedDualOperator(node, lctx, rctx, leftToRight, ctx, false, op) )
 			return 0;
 
-		// If both operands are objects, then we shouldn't continue
-		if( lctx->type.dataType.IsObject() && rctx->type.dataType.IsObject() )
+		// If both operands are objects, then we shouldn't continue, unless the operator is a logical
+		// one, which converts each operand to bool
+		if( lctx->type.dataType.IsObject() && rctx->type.dataType.IsObject() &&
+			op != ttAnd && op != ttOr && op != ttXor )
 		{
 			asCString str;
 			str.Format(TXT_NO_MATCHING_OP_FOUND_FOR_TYPES_s_AND_s, lctx->type.dataType.Format(outFunc->nameSpace).AddressOf(), rctx->type.dataType.Format(outFunc->nameSpace).AddressOf());

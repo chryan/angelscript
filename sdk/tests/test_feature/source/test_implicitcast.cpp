@@ -172,6 +172,16 @@ static void BigInt__BigInt_u32(BigInt* _ptr, asUINT value)
 }
 
 std::string printBuf = "";
+static void Flag_Construct(asIScriptGeneric* gen)
+{
+	*(int*)gen->GetObject() = (int)gen->GetArgDWord(0);
+}
+
+static void Flag_ToBool(asIScriptGeneric* gen)
+{
+	gen->SetReturnByte(*(int*)gen->GetObject() != 0);
+}
+
 static void Print(asIScriptGeneric* gen)
 {
 	const std::string& i = *(const std::string*)gen->GetArgAddress(0);
@@ -189,6 +199,43 @@ bool Test()
 
 	CBufferedOutStream bout;
 	COutStream out;
+
+	// Logical operators convert both operands to bool, even when both are objects
+	{
+		engine = asCreateScriptEngine();
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		bout.buffer = "";
+		engine->RegisterGlobalFunction("void assert(bool)", asFUNCTION(Assert), asCALL_GENERIC);
+		engine->RegisterObjectType("Flag", sizeof(int), asOBJ_VALUE | asOBJ_POD | asOBJ_APP_PRIMITIVE);
+		engine->RegisterObjectBehaviour("Flag", asBEHAVE_CONSTRUCT, "void f(int)", asFUNCTION(Flag_Construct), asCALL_GENERIC);
+		engine->RegisterObjectMethod("Flag", "bool opImplConv() const", asFUNCTION(Flag_ToBool), asCALL_GENERIC);
+
+		asIScriptModule* mod = engine->GetModule("test", asGM_ALWAYS_CREATE);
+		mod->AddScriptSection("test",
+			"void main() \n"
+			"{ \n"
+			"  Flag yes(1); \n"
+			"  Flag no(0); \n"
+			"  assert(yes && yes); \n"
+			"  assert(!(yes && no)); \n"
+			"  assert(yes || no); \n"
+			"  assert(!(no || no)); \n"
+			"  assert(yes ^^ no); \n"
+			"  assert(!(yes ^^ yes)); \n"
+			"} \n");
+		r = mod->Build();
+		if (r < 0)
+			TEST_FAILED;
+		r = ExecuteString(engine, "main();", mod);
+		if (r != asEXECUTION_FINISHED)
+			TEST_FAILED;
+		if (bout.buffer != "")
+		{
+			PRINTF("%s", bout.buffer.c_str());
+			TEST_FAILED;
+		}
+		engine->ShutDownAndRelease();
+	}
 
 	// Test bitshift with implicit conv
 	// https://www.gamedev.net/forums/topic/711021-opimplconv-not-respected-by-shift-operators/5442910/
