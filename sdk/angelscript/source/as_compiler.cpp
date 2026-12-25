@@ -3214,6 +3214,9 @@ asUINT asCCompiler::MatchFunctions(asCArray<int> &funcs, asCArray<asCExprContext
 		if( objectType && scope == "" )
 			str = objectType->name + "::" + str;
 
+		if( funcs.GetLength() == 0 && (namedArgs == 0 || namedArgs->GetLength() == 0) && ReportConstArgForNonConstRef(args, failedMatches, objectType, name, scope) )
+			return cost;
+
 		if( funcs.GetLength() == 0 )
 		{
 			str.Format(TXT_NO_MATCHING_SIGNATURES_TO_s, str.AddressOf());
@@ -15694,6 +15697,12 @@ int asCCompiler::MatchArgument(asCScriptFunction *desc, const asCExprContext *ar
 			return -1;
 	}
 
+	// Montage: a primitive that's read only can't be passed to a parameter that can change it.
+	// The conversion below checks this for objects, but drops the const of a primitive and accepts any type for ?
+	if( (desc->parameterTypes[paramNum].IsPrimitive() || desc->parameterTypes[paramNum].GetTokenType() == ttQuestion) &&
+		IsConstArgForNonConstRef(desc, argExpr, paramNum) )
+		return -1;
+
 	// Can we make the match by implicit conversion?
 	int cost = -1;
 	asCExprContext ti(engine);
@@ -15756,6 +15765,66 @@ int asCCompiler::MatchArgument(asCScriptFunction *desc, const asCExprContext *ar
 	}
 
 	return cost;
+}
+
+bool asCCompiler::IsConstArgForNonConstRef(asCScriptFunction *desc, const asCExprContext *argExpr, asUINT paramNum) const
+{
+	const asCDataType &param = desc->parameterTypes[paramNum];
+	const asCExprValue &arg = argExpr->type;
+
+	if( !param.IsReference() || desc->inOutFlags[paramNum] != asTM_INOUTREF || param.IsReadOnly() || param.IsObjectHandle() )
+		return false;
+
+	// Literal constants are reported as not being valid references
+	if( !arg.dataType.IsReadOnly() || (arg.isConstant && !arg.isVariable) )
+		return false;
+
+	return param.GetTokenType() == ttQuestion || param.IsEqualExceptRefAndConst(arg.dataType);
+}
+
+bool asCCompiler::ReportConstArgForNonConstRef(const asCArray<asCExprContext*> &args, const asCArray<asSFailedMatch> &failedMatches, asCObjectType *objectType, const char *name, const asCString &scope)
+{
+	// Only when a single function takes this many arguments, as otherwise it isn't known which one was meant
+	const asSFailedMatch *mismatch = 0;
+	for( asUINT n = 0; n < failedMatches.GetLength(); n++ )
+	{
+		if( failedMatches[n].reason != asEFM_POSITIONAL_MISMATCH )
+			continue;
+		if( mismatch )
+			return false;
+		mismatch = &failedMatches[n];
+	}
+
+	if( mismatch == 0 )
+		return false;
+	asCScriptFunction *desc = builder->GetFunctionDescription(mismatch->func);
+	asCExprContext *arg = args[mismatch->arg];
+	if( desc->IsVariadic() || arg->exprNode == 0 || !IsConstArgForNonConstRef(desc, arg, mismatch->arg) )
+		return false;
+
+	asCString function = scope != "" && scope != "::" ? scope + "::" + name : asCString(name);
+	if( objectType && scope == "" )
+		function = objectType->name + "::" + function;
+
+	asCDataType type = arg->type.dataType;
+	type.MakeReference(false);
+
+	// The node is the first value of the argument's term, and the term includes the members read from it
+	asCScriptNode *argNode = arg->exprNode;
+	for( asCScriptNode *parent = argNode; parent; parent = parent->parent )
+	{
+		if( parent->nodeType == snExprTerm )
+		{
+			argNode = parent;
+			break;
+		}
+	}
+
+	asCString value(&script->code[argNode->tokenPos], argNode->tokenLength);
+	asCString str;
+	str.Format(TXT_CANNOT_PASS_CONST_s_s_TO_PARAM_d_OF_s, value.AddressOf(), type.Format(outFunc->nameSpace).AddressOf(), mismatch->arg + 1, function.AddressOf());
+	Error(str, argNode);
+	return true;
 }
 
 int asCCompiler::PrepareArgument2(asCExprContext *ctx, asCExprContext *arg, asCDataType *paramType, bool isFunction, int refType, bool isMakingCopy)

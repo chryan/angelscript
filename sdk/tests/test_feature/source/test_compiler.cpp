@@ -1479,10 +1479,7 @@ bool Test()
 			TEST_FAILED;
 
 		if (bout.buffer != "test (2, 1) : Info    : Compiling void foo(const A&inout)\n"
-						   "test (2, 24) : Error   : No matching signatures to 'foo2(const A&)'\n"
-						   "test (2, 24) : Info    : Candidates are:\n"
-						   "test (2, 24) : Info    : void foo2(A&inout a)\n"
-						   "test (2, 24) : Info    : Rejected due to type mismatch on parameter 'a'\n")
+						   "test (2, 29) : Error   : Cannot pass const value 'a' (const A) to parameter 1 of 'foo2', which is a non-const reference\n")
 		{
 			PRINTF("%s", bout.buffer.c_str());
 			TEST_FAILED;

@@ -272,6 +272,71 @@ bool Test()
 		engine->Release();	
 	}
 
+	// Montage: a const primitive can't be passed to a non-const reference, or to a non-const ?
+	{
+		engine = asCreateScriptEngine(ANGELSCRIPT_VERSION);
+		engine->SetEngineProperty(asEP_ALLOW_UNSAFE_REFERENCES, true);
+		engine->SetEngineProperty(asEP_ALLOW_REFERENCE_VARIABLES, true);
+		engine->SetMessageCallback(asMETHOD(CBufferedOutStream, Callback), &bout, asCALL_THISCALL);
+		engine->RegisterEnum("Gear");
+		engine->RegisterEnumValue("Gear", "Low", 0);
+		engine->RegisterEnumValue("Gear", "High", 1);
+		engine->RegisterGlobalFunction("void any(?&inout)", asFUNCTION(0), asCALL_GENERIC);
+		engine->RegisterGlobalFunction("void any(?&inout, int)", asFUNCTION(0), asCALL_GENERIC);
+
+		struct
+		{
+			const char *code;
+			const char *messages;
+		} tests[] =
+		{
+			{"void f(Box &inout b) { gear(b.gear); any(b.gear); number(b.number); any(b.number); whole(b); }", ""},
+			{"void f() { Gear g = compute(); gear(g); any(g); any(g, 1); }", ""},
+			{"void f(Box &inout b) { Gear &g = b.gear; gear(g); any(g); }", ""},
+			{"void f(const Box &inout b) { gear(b.gear); }", "Cannot pass const value 'b.gear' (const Gear) to parameter 1 of 'gear', which is a non-const reference\n"},
+			{"void f(const Box &inout b) { any(b.gear); }", "Cannot pass const value 'b.gear' (const Gear) to parameter 1 of 'any', which is a non-const reference\n"},
+			{"void f(const Box &inout b) { any(b.gear, 1); }", "Cannot pass const value 'b.gear' (const Gear) to parameter 1 of 'any', which is a non-const reference\n"},
+			{"void f(const Box &inout b) { number(b.number); }", "Cannot pass const value 'b.number' (const int) to parameter 1 of 'number', which is a non-const reference\n"},
+			{"void f(const Box &inout b) { whole(b); }", "Cannot pass const value 'b' (const Box) to parameter 1 of 'whole', which is a non-const reference\n"},
+			{"void f(const Box &inout b) { b.own.set(b.number); }", "Cannot pass const value 'b.number' (const int) to parameter 1 of 'Own::set', which is a non-const reference\n"},
+			{"void f() { const Gear g = compute(); gear(g); }", "Cannot pass const value 'g' (const Gear) to parameter 1 of 'gear', which is a non-const reference\n"},
+			{"void f(const Gear g) { any(g); }", "Cannot pass const value 'g' (const Gear) to parameter 1 of 'any', which is a non-const reference\n"},
+			{"void f(Box &inout b) { const Gear &g = b.gear; any(g); }", "Cannot pass const value 'g' (const Gear) to parameter 1 of 'any', which is a non-const reference\n"},
+			{"void f() { gear(Gear::Low); }", "Not a valid reference\n"},
+			{"void f() { any(Gear::Low); }", "Not a valid reference\n"},
+			{"void pick(Gear &inout g) {} void pick(const Gear &inout g) {} void f(const Box &inout b) { pick(b.gear); }", ""},
+		};
+		const char *common =
+			"class Own { void set(int &inout n) const { n = 1; } }"
+			"class Box { Gear gear; int number; Own own; }"
+			"Gear compute() { return Gear::High; }"
+			"void gear(Gear &inout g) { g = Gear::High; }"
+			"void number(int &inout n) { n = 1; }"
+			"void whole(Box &inout b) { b.number = 1; }";
+		for( asUINT n = 0; n < sizeof(tests) / sizeof(tests[0]); n++ )
+		{
+			bout.buffer = "";
+			mod = engine->GetModule(0, asGM_ALWAYS_CREATE);
+			mod->AddScriptSection("common", common);
+			mod->AddScriptSection("script", tests[n].code);
+			mod->Build();
+
+			std::string errors;
+			for( size_t pos = 0; (pos = bout.buffer.find(": Error   : ", pos)) != std::string::npos; )
+			{
+				pos += 12;
+				errors += bout.buffer.substr(pos, bout.buffer.find('\n', pos) + 1 - pos);
+			}
+			if( errors != tests[n].messages )
+			{
+				PRINTF("%s\n%s", tests[n].code, bout.buffer.c_str());
+				TEST_FAILED;
+			}
+		}
+
+		engine->Release();
+	}
+
 	// Success
 	return fail;
 }

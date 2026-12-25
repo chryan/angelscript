@@ -74,6 +74,7 @@
 #define TXT_CANNOT_INIT_MEMBERS_IN_LOOPS           "Can't initialize the members in loops"
 #define TXT_CANNOT_INIT_MEMBERS_IN_SWITCH          "Can't initialize the members in switch"
 #define TXT_CANNOT_PASS_CLASS_METHOD_AS_ARG        "Can't pass class method as arg directly. Use a delegate object instead"
+#define TXT_CANNOT_PASS_CONST_s_s_TO_PARAM_d_OF_s   "Cannot pass const value '%s' (%s) to parameter %d of '%s', which is a non-const reference"
 #define TXT_CANNOT_RESOLVE_AUTO                    "Unable to resolve auto type"
 #define TXT_CANNOT_ACCESS_NON_STATIC_MEMBER_s      "Cannot access non-static member '%s' like this"
 #define TXT_CANNOT_RETURN_REF_TO_LOCAL             "Can't return reference to local value."

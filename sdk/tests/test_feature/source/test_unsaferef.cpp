@@ -726,10 +726,7 @@ bool Test()
 			TEST_FAILED;
 
 		if (bout.buffer != "test (2, 1) : Info    : Compiling void main()\n"
-						   "test (4, 3) : Error   : No matching signatures to 'func(const string)'\n"
-						   "test (4, 3) : Info    : Candidates are:\n"
-						   "test (4, 3) : Info    : void func(string&inout)\n"
-						   "test (4, 3) : Info    : Rejected due to type mismatch at positional parameter 1\n")
+						   "test (4, 8) : Error   : Cannot pass const value 'foo' (const string) to parameter 1 of 'func', which is a non-const reference\n")
 		{
 			PRINTF("%s", bout.buffer.c_str());
 			TEST_FAILED;
